@@ -10,6 +10,8 @@ Cite a practice by its ID (for example, "T3") in reviews and pull requests.
 - **report**: the [quality action](README.md) measures it in the Quality report on every pull request.
   Nothing fails; the reviewer must answer it or say why not.
 - **review**: a row the independent reviewer checks.
+- **test**: a test in the repository that owns the practice fails. It runs wherever that repository runs
+  its suite.
 - **instruction**: agent instructions only.
 
 A practice whose only enforcers are review or instruction is listed under [Gaps](#gaps).
@@ -74,13 +76,29 @@ A practice whose only enforcers are review or instruction is listed under [Gaps]
 | D6 | Sessions work on their own and stop only for a decision, approval or credential that only Hugo holds. They rule on routine, reversible choices and record each ruling. Write a question to Hugo as one plain sentence that says what Hugo decides and what each option does. | [Hugo 11-06] | instruction | Work that stalls overnight on questions an agent could answer, and questions Hugo cannot read without the session's context | A session rules on a choice Hugo wanted to make; the recorded ruling lets Hugo reverse it | Hugo, minutes |
 | D7 | Evaluate in small rounds that each change one thing and give a solid signal: a per-case comparison with its confidence interval; an interval that includes zero is no change. Scale only after the approach is shown to work. | [Hugo 11-06]; [Hugo measurement] | instruction; review | Large runs that cannot say which change moved the result, and spend on approaches not yet shown to work | A question that needs a large sample is held to small rounds; the author names the sample size it needs | Author agent, minutes |
 
+## Agent harness
+
+These practices govern the instructions, skills, hooks and launchers that agents run under.
+
+| ID | Practice | Source | Enforcer | Prevents | Wrong-fire cost | Who pays |
+|---|---|---|---|---|---|---|
+| A1 | Keep the text that loads on every request lean. Say when and why a rule applies, not a fixed procedure. Text that only some requests need loads on its own trigger: a skill, a document a rule points to, a hook or a tool result. | [Unhobbling] | test (the harness measures its always-loaded text against a size budget in its config; a raise edits the config with a one-line reason) | Instructions that grow a rule per incident and cost every request in tokens and attention | A rule that must load everywhere, such as a guard on live systems, needs a budget raise and its reason | Author agent, minutes |
+| A2 | No boosters: no all-caps emphasis words (`MUST`, `IMPORTANT`, `CRITICAL`, `NEVER`) or booster headings in always-loaded instructions and agent guidance. Give the reason instead. | [Unhobbling] | test (scans the always-loaded files, skill descriptions and agent guidance) | Current models over-apply emphasised rules; the article measured "be extra careful" at 11% more cost | A literal token in capitals is reworded | Author agent, seconds |
+| A3 | One completion check at the end of the work. An added verification instruction or intermediate review step needs a measured result or a recorded failure as its reason. | [Unhobbling] | review (a line in the reviewer brief; without the reason it blocks) | Rituals that cost without gain: the article measured a per-step reviewer at 89% more cost with no accuracy gain | A needed check waits until its failure is recorded | Author agent, minutes |
+| A4 | Delegation is the model's call when it pays. Instructions never make delegation mandatory, except where the delegate supplies independence, such as a blind reviewer or critic. | [Unhobbling] | review (a line in the reviewer brief) | Mandatory delegation: the article measured it at 55% more cost | A delegation rule that paid is argued again with a measurement | Author agent, minutes |
+| A5 | Remove a rule written for an older model once current models no longer show the failure it guards. | [Unhobbling]; K4 | instruction | Rules that only accumulate | A rule still needed is removed; its failure returns and is recorded (A3) | Next author, minutes |
+| A6 | Give agents real resource signals: the actual deadline and limits, stated once. A usage line is information, never a countdown that pushes an early stop. | [Unhobbling] | test (lane prompts carry the deadline; usage lines carry no stop instruction) | Work cut short or skipped under countdown pressure | None from the rule | Nobody |
+| A7 | An unattended run can report a problem: a lane that cannot finish writes a blocked status with its cause, and the launcher records the run as blocked, never as a pass. | [Unhobbling] | test (one per launcher) | Unattended runs that fail silently or report a stuck run as done | A lane that marks itself blocked wrongly ends as blocked; the owner reads the cause | Owner of the run, minutes |
+| A8 | Change instructions by before and after: run the same realistic prompts against the old and the new instruction text on the same model, and compare what each loads and does. | [Unhobbling]; D7 | instruction; review | Moved or removed rules that no longer load when their trigger comes up | A few headless runs on a subscription; they show only gross misses | Author agent, minutes |
+| A9 | A tool, skill or hook carries only text that its own trigger needs. Text that loads unchanged on every request is an instruction under another name and lives with the instructions (A1). | [Unhobbling]; S2 | instruction | Tool and skill descriptions that bloat every request | A description that needs more context is questioned; the author moves the rest to the tool's own documentation | Author agent, minutes |
+
 ## Gaps
 
 These practices have no automated enforcer; they rely on the author and the independent reviewer.
 
 - **Review, with or without an instruction:** T1, T2, T3 (proof weight hints at T1 and T3 but cannot
-  judge them), T5, T6, T7, T8, C3, W2, W3, K1, K3, D3, D4, S1, S2, D7.
-- **Instruction only:** K2, K4, D5, D6.
+  judge them), T5, T6, T7, T8, C3, W2, W3, K1, K3, D3, D4, S1, S2, D7, A3, A4, A8.
+- **Instruction only:** K2, K4, D5, D6, A5, A9.
 - **Partly covered:** C1 does not catch a callee left dead when a pull request removes its caller in another
   file; the monthly gardener sweeps that. For Python the gate covers ruff's F rules only; unreferenced
   definitions are the vulture measure, which a reviewer judges.
@@ -124,6 +142,10 @@ repository's CI passes on `main` (see the [README](README.md)).
   2019, topic 9 "DRY: The Evils of Duplication". DRY concerns knowledge and intent, not identical-looking code.
 - [Fowler]: Martin Fowler, [TestCoverage](https://martinfowler.com/bliki/TestCoverage.html), 2012. Coverage
   helps find untested code; as a numeric target it says little about how good the tests are.
+- [Unhobbling]: "Unhobbling agent harnesses", claude.dev, 2026-12-08. Structure written for older
+  models costs newer ones accuracy and money: verification rituals, intermediate review steps, fixed process
+  guidance, mandatory delegation, boosters, hidden resource signals, and unattended runs with no way to report
+  a problem.
 - [Hugo 10-01]: Hugo's engineering rules, 2026-10-01, "Tests and tooling must justify themselves".
 - [Hugo 09-04]: Hugo's engineering rules, 2026-09-04, "Controls must justify themselves".
 - [Hugo 10-07]: Hugo's ruling, 2026-10-07, after two reviewed changes copied word lists and regexes over SQL and
