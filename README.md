@@ -15,8 +15,9 @@ machine can check.
      for Go, and [ShellCheck](https://www.shellcheck.net) for the shell scripts the pull request
      changes. A banned pattern (practice C6), found by [semgrep](https://semgrep.dev) with
      `rules/banned-patterns.yml` and the repository's own rules: a set, search or membership test of three
-     or more words, whatever the code names them; a word list or word regex over a value named for a
-     person's text; and a regex over SQL, HTML or XML. Only lines the pull request adds count
+     or more words, whatever the code names them, in Python, TypeScript, JavaScript and Go (no membership
+     test in Go); and in Python, a word list or word regex over a value named for a person's text, and a
+     regex over SQL, HTML or XML. Only lines the pull request adds count
      ([reviewdog](https://github.com/reviewdog/reviewdog) filters the rest), so an existing finding fails
      a pull request only when it edits that line (see "What counts as added" below). The gate also fails
      when input the repository owns is broken: `.github/quality.yml` does not parse, `npm ci` rejects the
@@ -126,25 +127,51 @@ added lines. A finding that spans several lines counts when the pull request add
 one word to an old word set fails. A rule of severity ERROR fails the gate; WARNING and INFO findings are
 listed in the report for the reviewer. Each rule's message says what the pattern usually is, the sound
 shapes, and when to keep it: a line that checks a field's format, or reads a closed set that a schema,
-protocol or provider fixes, may keep a finding with `# nosemgrep: <rule-id> -- <reason>`, which review
-checks. semgrep also honours `nosem`, in any case, and a comment alone on the line above. So an added line
+protocol or provider fixes, may keep a finding with a `nosemgrep: <rule-id> -- <reason>` comment (`#` in
+Python, `//` in TypeScript, JavaScript and Go), which review checks. semgrep also honours `nosem`, in any case, and a comment alone on the line above. So an added line
 in a file semgrep scans that carries one in any other form fails the gate: a bare one hides every finding
 on its line, and one with no reason gives review nothing to check. A repository adds its own stricter
 bans as semgrep rule files under `semgrep.rules`, with the same severities. semgrep runs as one job with
 120 seconds per rule and file; a file it gives up on, in whole or in one long function, makes the result
 "partial" and names the file.
 
-The rules for words (practice C6) look at the shape of the code, not at its names:
+The rules for words (practice C6) look at the shape of the code, not at its names. Each language has
+its own rule id: the Python id, with `-js` for TypeScript and JavaScript and `-go` for Go. The report
+shows each finding's id, which is the one its `nosemgrep` comment names:
 
-- `ep-word-set`: a name bound to a set, list, tuple or frozenset of three or more words, or to a string
-  of words split into a list. A word is lowercase letters with an inner space, apostrophe or hyphen. A
-  list that also holds a key, code or path (an `_`, `/`, digit or capital) is not reported, nor is a dict.
-- `ep-word-search`: a regex that alternates three or more words (not after `\.`, which lists file
-  extensions), and a comprehension or `any(...)` that tests each of three or more words against a value.
-- `ep-word-membership`: a value tested with `in` against three or more words, or a value folded (for
-  example lowercased) and looked up among a constant's values folded the same way.
-- `ep-lexical-intent`: one or two words, a word constant or a word regex, used on a value named for a
-  person's text (`text`, `question`, `reply` and the like).
+- `ep-word-set` (Python; `ep-word-set-hint-js`, `ep-word-set-hint-go`): a name bound to a literal of
+  three or more words, or to a string of words split into a list. The literal is a set, list, tuple or
+  frozenset in Python, an array, `new Set([...])` or `Object.freeze([...])` in TypeScript and
+  JavaScript, and a `[]string` in Go.
+  A word is lowercase letters with an inner space, apostrophe or hyphen. A list that also holds a key,
+  code or path (an `_`, `/`, digit or capital) is not reported, nor is a dict or object. A Go
+  `map[string]bool` or `map[string]struct{}` whose values are all `true` or `{}` is a set, so it is.
+  In TypeScript, JavaScript and Go the hint rules are WARNINGs: the reviewer sees each one,
+  and it never fails the gate, because most such lists there are closed sets that the syntax does not tell
+  apart from a word list.
+  In TypeScript, a list declared with an element type other than `string` (`Phase[]`,
+  `new Set<Phase>([...])`) is not reported: the type holds the vocabulary, and the compiler checks
+  each value.
+- `ep-word-search` (Python; `ep-word-search-js`, `ep-word-search-go`): a regex that alternates three or
+  more words (not after `\.`, which lists file extensions), and a loop that tests each of three or more
+  words against a value: a comprehension or `any(...)` in Python; `some`, `every`, `find`, `findIndex`, `filter` or a
+  `for...of` loop in TypeScript and JavaScript; a `range` loop, `slices.ContainsFunc` or
+  `slices.IndexFunc` in Go. In TypeScript, JavaScript and Go a loop that compares its word for equality
+  counts only when the value is folded first (`toLowerCase`, `trim`, `strings.ToLower`,
+  `strings.TrimSpace`, `strings.EqualFold`): an unfolded equality there is a membership test of the
+  program's own tokens.
+- `ep-word-membership` (Python; `ep-word-membership-js`): a value tested against three or more words (`in`
+  in Python; `includes`, `indexOf` or `new Set([...]).has` in TypeScript and JavaScript), or a value
+  folded (for example lowercased) and looked up among a constant's values folded the same way. In
+  TypeScript and JavaScript, the value tested against the words must be folded too (`trim`,
+  `toLowerCase`): an unfolded value there is most often the program's own status or key.
+- `ep-lexical-intent` (Python): one or two words, a word constant or a word regex, used on a value named
+  for a person's text (`text`, `question`, `reply` and the like).
+
+The TypeScript, JavaScript and Go rules skip test files, as each toolchain names them: `*_test.go`, and
+`*.test.*`, `*.spec.*` and `__tests__`. A word list in a test is a fixture or an expected output.
+semgrep reads every file under `semgrep.paths` whatever its size, so keep vendored and minified
+JavaScript out of them.
 
 They fire on a program's own closed sets too, such as a grammar's operators, a provider's enum, a
 framework's key list (`fields = ["id", "name", "email"]`) or a key check
@@ -232,7 +259,7 @@ shellcheck:            # turns on the ShellCheck gate for the shell scripts a pu
   exclude: ["**/vendor/*"]     # glob patterns on repository-relative paths to skip, where `*` also matches `/`
                                # and a leading `**/` also matches at the root; args and exclude take a string too
 
-semgrep:               # turns on the banned-patterns gate (Python)
+semgrep:               # turns on the banned-patterns gate (Python, TypeScript, JavaScript and Go)
   paths: ["src"]       # where to look (default ["."]); name product code, not tests or evaluation
   rules: [".semgrep/local.yml"]  # optional: the repository's own rule files; rules/banned-patterns.yml always runs
 
@@ -246,7 +273,8 @@ test_jobs: ["test"]    # job names in this workflow whose runtime is compared wi
 A false positive from knip or deadcode is silenced here, where review sees every ignore entry. ruff,
 ESLint, staticcheck and ShellCheck findings are silenced the tool's own way (`# noqa`, `eslint-disable`,
 `//lint:ignore`, `# shellcheck disable=`), which review sees in the diff; staticcheck's also through
-`go.ignore`. A banned pattern is kept on its own line with `# nosemgrep: <rule-id> -- <reason>`, where
+`go.ignore`. A banned pattern is kept on its own line with `# nosemgrep: <rule-id> -- <reason>` (`//` in
+TypeScript, JavaScript and Go), where
 review sees it.
 
 **Test runtime** compares each named job in this run with the median of its last five successful runs

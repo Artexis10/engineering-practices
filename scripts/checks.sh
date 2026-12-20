@@ -547,19 +547,24 @@ check_semgrep() {
     # above (semgrep 1.179, semgrep/constants.py: NOSEM_INLINE_RE and NOSEM_PREVIOUS_LINE_RE). One that
     # names no rule hides every finding there, and one with no reason gives review nothing to check, so
     # an added line in a scanned file that carries the token in any other form than
-    # `nosemgrep: <rule-id>[, <rule-id>...] -- <reason>` fails like a finding. A semgrep rule cannot find
-    # it, because the comment hides that rule's finding too.
+    # `nosemgrep: <rule-id>[, <rule-id>...] -- <reason>` fails like a finding, whatever the comment marker
+    # before it (# in Python, // in TypeScript, JavaScript and Go). A semgrep rule cannot find it, because
+    # the comment hides that rule's finding too.
     mapfile -d '' -t scanned < <(jq -j '.paths.scanned[]? + "\u0000"' "$out/semgrep.json")
     for path in "${scanned[@]}"; do
       # grep numbers the lines: jq's input_line_number misses a last line without a newline.
       grep -n --text -i -E ' nosem(grep)?' -- "$path" | jq -Rc --arg path "$path" 'capture("^(?<n>[0-9]+):(?<text>.*)$")
         | select(.text | sub(" nosemgrep: [A-Za-z0-9._-]+(, ?[A-Za-z0-9._-]+)* -- \\S.*$"; "") | test(" nosem(grep)?"; "i"))
         | {ruleId: "ep-nosemgrep-form", level: "error",
-           message: {text: "ep-nosemgrep-form: a nosemgrep comment names no rule or gives no reason. Write `# nosemgrep: <rule-id> -- <reason>`, which review checks."},
+           message: {text: "ep-nosemgrep-form: a nosemgrep comment names no rule or gives no reason. Write `nosemgrep: <rule-id> -- <reason>` after the comment marker (# or //), which review checks."},
            locations: [{physicalLocation: {artifactLocation: {uri: $path}, region: {startLine: (.n | tonumber)}}}]}'
     done > "$out/nosemgrep.json"
     # An ERROR finding fails on an added line; a WARNING is listed for the reviewer. A nosemgrep comment keeps one out.
-    jq --slurpfile form "$out/nosemgrep.json" '.runs[0].results += $form' "$out/semgrep.sarif" > "$out/semgrep.gate.sarif"
+    # Each finding is labelled with its rule id, the last part of semgrep's ruleId as in the audit: rules in several
+    # languages share one message, so the message cannot name the id itself.
+    jq --slurpfile form "$out/nosemgrep.json" '.runs[0].results += $form | .runs[0].results[] |= (
+        (.ruleId | split(".") | last) as $id | .message.text |= $id + ": " + ltrimstr($id + ": "))' \
+      "$out/semgrep.sarif" > "$out/semgrep.gate.sarif"
     filter semgrep . error -f=sarif < "$out/semgrep.gate.sarif"
   fi
   gaveup=$(jq -r '(.errors[]? | select(.type == "Timeout") | .path // empty),
