@@ -107,9 +107,9 @@ These practices have no automated enforcer; they rely on the author and the inde
   Python, TypeScript, JavaScript and Go, its word membership rule all but Go, and its other rules Python
   only. Its word rules miss words held in a dict or object, a default argument or a prompt string; a
   chain such as `x == "a" or x == "b"`, and a `switch` over word cases; a Python `for` statement over
-  words; a membership test in Go (`slices.Contains` over a word literal); in TypeScript and JavaScript, a
-  membership test of a value that is not folded first, and a list declared with a type other than
-  `string`; in TypeScript, JavaScript and Go, word lists in test files; a verbose-mode or capitalised
+  words; in TypeScript, JavaScript and Go, a membership or equality test of a value that is not folded
+  first (Go's `slices.Contains`, an unfolded `==` in a loop); in TypeScript, a list declared with a type
+  other than `string`; in TypeScript, JavaScript and Go, word lists in test files; a verbose-mode or capitalised
   regex, or one built with `"|".join(...)`; a word added to an old loop's word literal on a line other
   than its test; and a word list that also holds a key, code, digit or capital. One or two words are
   found only in a Python value named for a person's text. Review covers the rest.

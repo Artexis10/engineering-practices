@@ -560,7 +560,11 @@ check_semgrep() {
            locations: [{physicalLocation: {artifactLocation: {uri: $path}, region: {startLine: (.n | tonumber)}}}]}'
     done > "$out/nosemgrep.json"
     # An ERROR finding fails on an added line; a WARNING is listed for the reviewer. A nosemgrep comment keeps one out.
-    jq --slurpfile form "$out/nosemgrep.json" '.runs[0].results += $form' "$out/semgrep.sarif" > "$out/semgrep.gate.sarif"
+    # Each finding is labelled with its rule id, the last part of semgrep's ruleId as in the audit: rules in several
+    # languages share one message, so the message cannot name the id itself.
+    jq --slurpfile form "$out/nosemgrep.json" '.runs[0].results += $form | .runs[0].results[] |= (
+        (.ruleId | split(".") | last) as $id | .message.text |= $id + ": " + ltrimstr($id + ": "))' \
+      "$out/semgrep.sarif" > "$out/semgrep.gate.sarif"
     filter semgrep . error -f=sarif < "$out/semgrep.gate.sarif"
   fi
   gaveup=$(jq -r '(.errors[]? | select(.type == "Timeout") | .path // empty),

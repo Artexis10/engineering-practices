@@ -135,28 +135,32 @@ bans as semgrep rule files under `semgrep.rules`, with the same severities. semg
 120 seconds per rule and file; a file it gives up on, in whole or in one long function, makes the result
 "partial" and names the file.
 
-The rules for words (practice C6) look at the shape of the code, not at its names. Each rule has the
-same id in every language it reads:
+The rules for words (practice C6) look at the shape of the code, not at its names. Each language has
+its own rule id: the Python id, with `-js` for TypeScript and JavaScript and `-go` for Go. The report
+shows each finding's id, which is the one its `nosemgrep` comment names:
 
-- `ep-word-set` (Python, TypeScript, JavaScript, Go): a name bound to a literal of three or more words,
-  or to a string of words split into a list. The literal is a set, list, tuple or frozenset in Python, an
-  array, `new Set([...])` or `Object.freeze([...])` in TypeScript and JavaScript, and a `[]string` in Go.
+- `ep-word-set` (Python; `ep-word-set-hint-js`, `ep-word-set-hint-go`): a name bound to a literal of
+  three or more words, or to a string of words split into a list. The literal is a set, list, tuple or
+  frozenset in Python, an array, `new Set([...])` or `Object.freeze([...])` in TypeScript and
+  JavaScript, and a `[]string` in Go.
   A word is lowercase letters with an inner space, apostrophe or hyphen. A list that also holds a key,
-  code or path (an `_`, `/`, digit or capital) is not reported, nor is a dict or map, unless each of its
-  values is `true` or `{}`, which makes it a set (Go's `map[string]bool` and `map[string]struct{}`).
-  In TypeScript, JavaScript and Go the same shape is `ep-word-set-hint`, a WARNING: the reviewer sees it,
+  code or path (an `_`, `/`, digit or capital) is not reported, nor is a dict or object. A Go
+  `map[string]bool` or `map[string]struct{}` whose values are all `true` or `{}` is a set, so it is.
+  In TypeScript, JavaScript and Go the hint rules are WARNINGs: the reviewer sees each one,
   and it never fails the gate, because most such lists there are closed sets that the syntax does not tell
   apart from a word list.
   In TypeScript, a list declared with an element type other than `string` (`Phase[]`,
   `new Set<Phase>([...])`) is not reported: the type holds the vocabulary, and the compiler checks
   each value.
-- `ep-word-search` (Python, TypeScript, JavaScript, Go): a regex that alternates three or more words (not
-  after `\.`, which lists file extensions), and a loop that tests each of three or more words against a
-  value: a comprehension or `any(...)` in Python; `some`, `every`, `find`, `findIndex`, `filter` or a
+- `ep-word-search` (Python; `ep-word-search-js`, `ep-word-search-go`): a regex that alternates three or
+  more words (not after `\.`, which lists file extensions), and a loop that tests each of three or more
+  words against a value: a comprehension or `any(...)` in Python; `some`, `every`, `find`, `findIndex`, `filter` or a
   `for...of` loop in TypeScript and JavaScript; a `range` loop, `slices.ContainsFunc` or
-  `slices.IndexFunc` in Go. A loop that only compares its word with a string literal picks the case to
-  run, so it is not reported.
-- `ep-word-membership` (Python, TypeScript, JavaScript): a value tested against three or more words (`in`
+  `slices.IndexFunc` in Go. In TypeScript, JavaScript and Go a loop that compares its word for equality
+  counts only when the value is folded first (`toLowerCase`, `trim`, `strings.ToLower`,
+  `strings.TrimSpace`, `strings.EqualFold`): an unfolded equality there is a membership test of the
+  program's own tokens.
+- `ep-word-membership` (Python; `ep-word-membership-js`): a value tested against three or more words (`in`
   in Python; `includes`, `indexOf` or `new Set([...]).has` in TypeScript and JavaScript), or a value
   folded (for example lowercased) and looked up among a constant's values folded the same way. In
   TypeScript and JavaScript, the value tested against the words must be folded too (`trim`,
@@ -166,6 +170,8 @@ same id in every language it reads:
 
 The TypeScript, JavaScript and Go rules skip test files, as each toolchain names them: `*_test.go`, and
 `*.test.*`, `*.spec.*` and `__tests__`. A word list in a test is a fixture or an expected output.
+semgrep reads every file under `semgrep.paths` whatever its size, so keep vendored and minified
+JavaScript out of them.
 
 They fire on a program's own closed sets too, such as a grammar's operators, a provider's enum, a
 framework's key list (`fields = ["id", "name", "email"]`) or a key check

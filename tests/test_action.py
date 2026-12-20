@@ -397,7 +397,9 @@ class Gate(unittest.TestCase):
             "    return text.strip().upper() in COUNTRY_CODES\n\n\n"
             "def is_country_any_case(text):\n"
             "    codes = {code.upper() for code in COUNTRY_CODES}\n"
-            "    return text.strip().upper() in codes\n"
+            "    return text.strip().upper() in codes\n\n\n"
+            # A dict of empty accumulators is not a set, though Go's map[string]struct{} of the same shape is.
+            'TOTALS = {"pending": {}, "done": {}, "failed": {}}\n'
         )
         code, out = gate(SEMGREP, {"src/forms.py": checks})
         self.assertEqual((code, result(out, "semgrep")), (0, ("passed", "")))
@@ -456,7 +458,7 @@ class Gate(unittest.TestCase):
         )
 
     def test_added_typescript_and_javascript_word_checks_fail(self):
-        # The TypeScript and JavaScript rules keep the Python rules' ids; a bare `// nosemgrep` fails like `# nosemgrep`.
+        # Each language block has its own rule id; a bare `// nosemgrep` fails like `# nosemgrep`.
         checks = (
             'import { KINDS } from "./labels";\n\n'
             'const PARTS = new Set(["um", "uh", "er"]);\n'
@@ -476,27 +478,28 @@ class Gate(unittest.TestCase):
         self.assertEqual(
             sorted(":".join(line.split(":")[:3]) for line in findings.splitlines()),
             [
-                "src/filler.js:1: ep-word-set",
-                "src/kind.ts:11: ep-word-membership",
-                "src/kind.ts:3: ep-word-set",
-                "src/kind.ts:4: ep-word-search",
+                "src/filler.js:1: ep-word-set-hint-js",
+                "src/kind.ts:11: ep-word-membership-js",
+                "src/kind.ts:3: ep-word-set-hint-js",
+                "src/kind.ts:4: ep-word-search-js",
                 "src/kind.ts:5: ep-nosemgrep-form",
-                "src/kind.ts:8: ep-word-membership",
-                "src/kind.ts:9: ep-word-search",
+                "src/kind.ts:8: ep-word-membership-js",
+                "src/kind.ts:9: ep-word-search-js",
             ],
         )
         # A word set is a WARNING in these languages: listed for the reviewer, never a failure on its own.
         code, out = gate(SEMGREP, {"src/filler.js": 'export const FILLER = ["um", "uh", "er"];\n'})
         self.assertEqual(code, 0, result(out, "semgrep")[0])
-        self.assertIn("ep-word-set", result(out, "semgrep")[1])
+        self.assertIn("src/filler.js:1: ep-word-set-hint-js: ", result(out, "semgrep")[1])
 
     def test_edit_beside_old_typescript_word_set_and_a_kept_closed_set_pass(self):
         old = 'export const FILLER = ["um", "uh", "er"];\n'
-        kept = 'export const STATES = ["queued", "running", "done"]; // nosemgrep: ep-word-set-hint -- the job runner documents these\n'
-        # Closed sets that the rules read by shape: a list of a declared type, a status test, a case loop, a test file.
+        kept = 'export const STATES = ["queued", "running", "done"]; // nosemgrep: ep-word-set-hint-js -- the job runner documents these\n'
+        # Closed sets that the rules read by shape: a list of a declared type, unfolded status tests, a test file.
         closed = (
             'export const PHASES: Phase[] = ["queued", "running", "done"];\n'
             'export const ended = (job: Job) => ["failed", "done", "cancelled"].includes(job.state);\n'
+            'export const live = (job: Job) => ["queued", "running", "paused"].some((s) => s === job.state);\n'
             'for (const mode of ["quiet", "loud", "off"]) if (mode === "off") break;\n'
         )
         code, out = gate(
@@ -529,23 +532,47 @@ class Gate(unittest.TestCase):
             sorted(":".join(line.split(":")[:3]) for line in findings.splitlines()),
             [
                 "src/words.go:10: ep-nosemgrep-form",
-                "src/words.go:14: ep-word-search",
-                "src/words.go:8: ep-word-set",
-                "src/words.go:9: ep-word-search",
+                "src/words.go:14: ep-word-search-go",
+                "src/words.go:8: ep-word-set-hint-go",
+                "src/words.go:9: ep-word-search-go",
             ],
         )
 
     def test_edit_beside_old_go_word_set_and_a_kept_closed_set_pass(self):
         old = 'package words\n\nvar filler = []string{"um", "uh", "er"}\n'
-        kept = 'var states = []string{"queued", "running", "done"} // nosemgrep: ep-word-set-hint -- the job runner documents these\n'
-        # A case loop picks the case to run, and a test file's words are fixtures.
-        cases = 'func modes() {\n\tfor _, mode := range []string{"quiet", "loud", "off"} {\n\t\tif mode == "off" {\n\t\t\treturn\n\t\t}\n\t}\n}\n'
+        kept = 'var states = []string{"queued", "running", "done"} // nosemgrep: ep-word-set-hint-go -- the job runner documents these\n'
+        # Unfolded equality in a range loop is a membership test of the program's tokens; a test file's words are fixtures.
+        cases = (
+            'func live(state string) bool {\n\tfor _, s := range []string{"queued", "running", "paused"} {\n'
+            "\t\tif state == s {\n\t\t\treturn true\n\t\t}\n\t}\n\treturn false\n}\n"
+        )
         code, out = gate(
             {**SEMGREP, "src/words.go": old},
             {"src/words.go": old + "\n// Filler.\n" + kept + cases, "src/words_test.go": old},
         )
         self.assertIn("ep-word-set", (out / "semgrep.sarif").read_text())  # semgrep still reports the old set on the head
         self.assertEqual((code, result(out, "semgrep")), (0, ("passed", "")))
+
+    def test_one_pull_request_in_three_languages_keeps_every_finding(self):
+        # semgrep drops a rule block's findings when another language's block shares its id and one scan reads both.
+        head = {
+            "src/agree.py": 'def agree(answer):\n    return answer.strip().lower() in ("yes", "yeah", "sure")\n',
+            "src/aside.ts": "export const ASIDE = /\\b(?:btw|fyi|ps)\\b/;\n",
+            "src/aside.go": 'package aside\n\nimport "regexp"\n\nvar aside = regexp.MustCompile(`(?i)\\b(?:btw|fyi|ps)\\b`)\n',
+            "src/urgent.py": 'import re\n\nURGENT = re.compile(r"\\b(?:urgent|asap|today)\\b")\n',
+        }
+        code, out = gate(SEMGREP, head)
+        status, findings = result(out, "semgrep")
+        self.assertEqual(code, 1, status)
+        self.assertEqual(
+            sorted(":".join(line.split(":")[:3]) for line in findings.splitlines()),
+            [
+                "src/agree.py:2: ep-word-membership",
+                "src/aside.go:5: ep-word-search-go",
+                "src/aside.ts:1: ep-word-search-js",
+                "src/urgent.py:3: ep-word-search",
+            ],
+        )
 
     def test_go_module_download_failure_is_neutral(self):
         # A required module whose host cannot resolve, fetched directly rather than through the proxy.

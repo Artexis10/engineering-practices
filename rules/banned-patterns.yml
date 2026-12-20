@@ -19,10 +19,11 @@ x-shapes:
   # string of three or more words split into a list. A word is lowercase letters with an inner
   # space, apostrophe or hyphen. The literal's other strings may be prose ("see you ", "?", "", other
   # scripts) but hold no _, /, digit or capital: one that does makes the list a program's own keys,
-  # codes or paths. A dict is left out: most map a program's own keys to labels. A map whose
-  # values are all `true` or `{}` is a set, such as Go's map[string]bool and map[string]struct{}.
+  # codes or paths. A dict or object is left out: most map a program's own keys to labels. A Go
+  # map[string]bool or map[string]struct{} whose values are all `true` or `{}` is a set; the
+  # `gomap` conditionals read that value only after that prefix, so a Python dict stays out.
   # The literal may be a Go []string, and a comment in it may start with # or //.
-  words: &words (?s)^(?=((frozenset|set|tuple|list)\((\s|(#|//)[^\n]*)*|\[\]string|map\[string\](bool|struct\{\}))?[\[({](\s|(#|//)[^\n]*)*(("[^"\\_/0-9A-Z\n]*"|'[^'\\_/0-9A-Z\n]*')(\s*:\s*(true|\{\}))?(\s|(#|//)[^\n]*)*,(\s|(#|//)[^\n]*)*)*("[^"\\_/0-9A-Z\n]*"|'[^'\\_/0-9A-Z\n]*')(\s*:\s*(true|\{\}))?(\s|(#|//)[^\n]*)*,?(\s|(#|//)[^\n]*)*[\])}](\s|(#|//)[^\n]*)*\)?$)(.*?[\[({,](\s|(#|//)[^\n]*)*("[a-z]+([ '-][a-z]+)*"|'[a-z]+([ -][a-z]+)*')(?=(\s|(#|//)[^\n]*)*([,\])}]|:\s*(true|\{\})))){3}|^((frozenset|set|tuple|list)\()?("""|"|')\s*[a-z]+(['-][a-z]+)*(\s+[a-z]+(['-][a-z]+)*){2,}\s*("""|"|')\.split\(("[ ]"|'[ ]')?\)\)?$
+  words: &words (?s)^(?=((frozenset|set|tuple|list)\((\s|(#|//)[^\n]*)*|\[\]string|(?<gomap>map\[string\](bool|struct\{\})))?[\[({](\s|(#|//)[^\n]*)*(("[^"\\_/0-9A-Z\n]*"|'[^'\\_/0-9A-Z\n]*')(?(gomap)\s*:\s*(true|\{\}))(\s|(#|//)[^\n]*)*,(\s|(#|//)[^\n]*)*)*("[^"\\_/0-9A-Z\n]*"|'[^'\\_/0-9A-Z\n]*')(?(gomap)\s*:\s*(true|\{\}))(\s|(#|//)[^\n]*)*,?(\s|(#|//)[^\n]*)*[\])}](\s|(#|//)[^\n]*)*\)?$)(.*?[\[({,](\s|(#|//)[^\n]*)*("[a-z]+([ '-][a-z]+)*"|'[a-z]+([ -][a-z]+)*')(?=(\s|(#|//)[^\n]*)*([,\])}]|(?(gomap):\s*(true|\{\})|(?!))))){3}|^((frozenset|set|tuple|list)\()?("""|"|')\s*[a-z]+(['-][a-z]+)*(\s+[a-z]+(['-][a-z]+)*){2,}\s*("""|"|')\.split\(("[ ]"|'[ ]')?\)\)?$
   # A regex that alternates three or more words, with \b, \s and ? allowed in a word. An
   # alternation after \. lists file extensions. The regex is a quoted or backquoted string, or
   # the body of a JavaScript regex literal, which has no delimiter of its own.
@@ -34,6 +35,8 @@ x-shapes:
   js-tests: &js-tests ["*.test.*", "*.spec.*", "__tests__"]
   # The JavaScript string methods that fold case or whitespace; codes are folded to capitals.
   js-fold: &js-fold ^(toLowerCase|toLocaleLowerCase|trim|trimStart|trimEnd)$
+  # The Go strings functions that fold case or whitespace.
+  go-fold: &go-fold ^(ToLower|TrimSpace)$
   # A regex that reads SQL: a SQL keyword, or a word SQL shares with prose beside an identifier class.
   sql: &sql (?is).*((select|where|join|having|coalesce|union|returning|ilike|distinct|intersect|insert|truncate|(group|order)\\s[*+]?by)(\\b|\\s)|(\\b|\\s[*+?]?|[^a-z\\])(as|on|from|into|values|limit|offset|over)(\\s|\\b).*\[a-z_\]|\[a-z_\].*(\\b|\\s[*+?]?|[^a-z\\])(as|on|from|into|values|limit|offset|over)(\\s|\\b))
   # A regex that reads markup: a tag (<a, </, <!--, <\w), a tag body ([^>]), an attribute (href=),
@@ -255,14 +258,14 @@ rules:
     languages: [python]
     severity: ERROR
     message: &word-set-message >-
-      ep-word-set: a name holds three or more words. A word list in code decides what a
+      A name holds three or more words. A word list in code decides what a
       text means by its spelling, so it misses phrasings, negations and other languages;
       or it fixes in code a vocabulary that the customer's data or settings define, which
       then changes only with a deploy. Sound shapes: read the values from the customer's
       data or settings, let a model read the text through a structured-output schema, or
       let the interface ask. A closed set that a schema, protocol or provider fixes is
-      fine: keep it with a `nosemgrep: ep-word-set -- <reason>` comment, which the reviewer
-      checks. If you cannot decide, ask the operator.
+      fine: keep it with a `nosemgrep: <rule-id> -- <reason>` comment that names the rule id
+      shown with this finding, which the reviewer checks. If you cannot decide, ask the operator.
     metadata:
       example: |
         GREETINGS = frozenset({"hi", "hello", "good morning"})
@@ -282,14 +285,14 @@ rules:
     languages: [python]
     severity: ERROR
     message: &word-search-message >-
-      ep-word-search: code looks for any of three or more words in a value: a regex that
+      Code looks for any of three or more words in a value: a regex that
       alternates words, or a loop over a list of words. Whatever the value is named, the
       search decides what it means by its spelling, and it misses phrasings, negations and
       other languages. Sound shapes: let a model read the text through a structured-output
       schema, read the values from the customer's data or settings, or let the interface
       ask. A closed set that a schema, protocol or provider fixes is fine: keep it with a
-      `nosemgrep: ep-word-search -- <reason>` comment, which the reviewer checks. If you
-      cannot decide, ask the operator.
+      `nosemgrep: <rule-id> -- <reason>` comment that names the rule id shown with this
+      finding, which the reviewer checks. If you cannot decide, ask the operator.
     metadata:
       example: |
         THANKS = re.compile(r"\b(?:thanks|thank you|cheers)\b", re.I)
@@ -341,15 +344,15 @@ rules:
     languages: [python]
     severity: ERROR
     message: &word-membership-message >-
-      ep-word-membership: code tests whether a value is one of three or more words, or one
+      Code tests whether a value is one of three or more words, or one
       of a constant's values folded the way the value is. Whatever the value is named, the
       test decides what it means by its spelling, and it misses phrasings, negations and
       other languages; or it fixes in code a vocabulary that the customer's data or
       settings define. Sound shapes: let a model read the text through a structured-output
       schema, read the values from the customer's data or settings, or let the interface
       ask. A closed set that a schema, protocol or provider fixes is fine: keep it with a
-      `nosemgrep: ep-word-membership -- <reason>` comment, which the reviewer checks. If
-      you cannot decide, ask the operator.
+      `nosemgrep: <rule-id> -- <reason>` comment that names the rule id shown with this
+      finding, which the reviewer checks. If you cannot decide, ask the operator.
     metadata:
       example: |
         if answer.strip().lower() in ("yes", "yeah", "sure"): ...
@@ -403,11 +406,11 @@ rules:
               metavariable: $C
               regex: ^_?[A-Z][A-Z0-9_]*$
 
-  # The same three word rules in TypeScript and JavaScript, and ep-word-set and ep-word-search in Go.
-  # Each keeps its Python rule's id and message, so one `nosemgrep: <rule-id>` names it in any language.
-  - id: ep-word-set-hint
+  # The word rules in TypeScript and JavaScript (-js) and Go (-go). Each language block has its own id:
+  # semgrep 1.179 drops one block's findings when two blocks share an id and one scan reads both
+  # languages. The messages are shared; the gate shows each finding's rule id before its message.
+  - id: ep-word-set-hint-js
     languages: [typescript, javascript]
-    # Its own id: SARIF keeps one level per rule id, so sharing Python's ERROR id would lower that rule too.
     # WARNING, not ERROR: in the audit before release, most module-level token lists in these languages were closed
     # sets (statuses, modes, keys) and the syntax does not tell them from a word list; the reviewer sees each one.
     severity: WARNING
@@ -448,9 +451,8 @@ rules:
                   metavariable: $T
                   regex: ^(string\[\]|Array|ReadonlyArray|Set|ReadonlySet)$
 
-  - id: ep-word-set-hint
+  - id: ep-word-set-hint-go
     languages: [go]
-    # Its own id: SARIF keeps one level per rule id, so sharing Python's ERROR id would lower that rule too.
     # WARNING, not ERROR: in the audit before release, most module-level token lists in these languages were closed
     # sets (statuses, modes, keys) and the syntax does not tell them from a word list; the reviewer sees each one.
     severity: WARNING
@@ -468,7 +470,7 @@ rules:
           metavariable: $WORDS
           regex: *words
 
-  - id: ep-word-search
+  - id: ep-word-search-js
     languages: [typescript, javascript]
     severity: ERROR
     message: *word-search-message
@@ -507,10 +509,17 @@ rules:
               metavariable: $WORDS
               regex: *words
           - pattern-either:
-              - pattern: $X === $W
-              - pattern: $W === $X
-              - pattern: $X == $W
-              - pattern: $W == $X
+              # An equality counts only with the value folded first, as in ep-word-membership-js:
+              # an unfolded value tested for equality is a membership test of the program's tokens.
+              - patterns:
+                  - pattern-either:
+                      - pattern: $X.$FOLD(...) === $W
+                      - pattern: $W === $X.$FOLD(...)
+                      - pattern: $X.$FOLD(...) == $W
+                      - pattern: $W == $X.$FOLD(...)
+                  - metavariable-regex:
+                      metavariable: $FOLD
+                      regex: *js-fold
               - pattern: new RegExp($W, ...)
               - patterns:
                   - pattern: $X.$M($W, ...)
@@ -518,13 +527,8 @@ rules:
                   - metavariable-regex:
                       metavariable: $M
                       regex: ^(includes|startsWith|endsWith|indexOf|lastIndexOf|search|match|matchAll)$
-          # A loop word compared with a string literal picks the case to run, not a word in a value.
-          - pattern-not: $W === "..."
-          - pattern-not: '"..." === $W'
-          - pattern-not: $W == "..."
-          - pattern-not: '"..." == $W'
 
-  - id: ep-word-search
+  - id: ep-word-search-go
     languages: [go]
     severity: ERROR
     message: *word-search-message
@@ -554,8 +558,15 @@ rules:
               metavariable: $WORDS
               regex: *words
           - pattern-either:
-              - pattern: $X == $W
-              - pattern: $W == $X
+              # An equality counts only with the value folded first: Go has no membership rule, and an
+              # unfolded `==` in a range loop is its usual membership test of the program's tokens.
+              - patterns:
+                  - pattern-either:
+                      - pattern: strings.$FOLD($X, ...) == $W
+                      - pattern: $W == strings.$FOLD($X, ...)
+                  - metavariable-regex:
+                      metavariable: $FOLD
+                      regex: *go-fold
               - pattern: strings.EqualFold($W, $X)
               - pattern: regexp.MatchString($W, ...)
               - patterns:
@@ -564,11 +575,8 @@ rules:
                   - metavariable-regex:
                       metavariable: $M
                       regex: ^(Contains|HasPrefix|HasSuffix|Index|LastIndex|Count|EqualFold)$
-          # A loop word compared with a string literal picks the case to run, not a word in a value.
-          - pattern-not: $W == "..."
-          - pattern-not: '"..." == $W'
 
-  - id: ep-word-membership
+  - id: ep-word-membership-js
     languages: [typescript, javascript]
     severity: ERROR
     message: *word-membership-message
