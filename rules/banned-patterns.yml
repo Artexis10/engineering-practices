@@ -8,7 +8,8 @@
 # those trips a rule, narrow the rule first; a nosemgrep line is the last resort.
 #
 # Severity: ERROR fails the gate on a line a pull request adds. WARNING is listed for the
-# reviewer and fails nothing. Every finding may be kept with a reviewed reason:
+# reviewer and fails nothing. Every finding may be kept with a reviewed reason, in the
+# language's own comment (# in Python, // in TypeScript, JavaScript and Go):
 #   # nosemgrep: <rule-id> -- <reason>
 
 # Shapes that several rules share. semgrep reads only `rules`; a rule names a shape by its YAML
@@ -18,11 +19,21 @@ x-shapes:
   # string of three or more words split into a list. A word is lowercase letters with an inner
   # space, apostrophe or hyphen. The literal's other strings may be prose ("see you ", "?", "", other
   # scripts) but hold no _, /, digit or capital: one that does makes the list a program's own keys,
-  # codes or paths. A dict is left out: most map a program's own keys to labels.
-  words: &words (?s)^(?=((frozenset|set|tuple|list)\((\s|#[^\n]*)*)?[\[({](\s|#[^\n]*)*(("[^"\\_/0-9A-Z\n]*"|'[^'\\_/0-9A-Z\n]*')(\s|#[^\n]*)*,(\s|#[^\n]*)*)*("[^"\\_/0-9A-Z\n]*"|'[^'\\_/0-9A-Z\n]*')(\s|#[^\n]*)*,?(\s|#[^\n]*)*[\])}](\s|#[^\n]*)*\)?$)(.*?[\[({,](\s|#[^\n]*)*("[a-z]+([ '-][a-z]+)*"|'[a-z]+([ -][a-z]+)*')(?=(\s|#[^\n]*)*[,\])}])){3}|^((frozenset|set|tuple|list)\()?("""|"|')\s*[a-z]+(['-][a-z]+)*(\s+[a-z]+(['-][a-z]+)*){2,}\s*("""|"|')\.split\(("[ ]"|'[ ]')?\)\)?$
+  # codes or paths. A dict is left out: most map a program's own keys to labels. A map whose
+  # values are all `true` or `{}` is a set, such as Go's map[string]bool and map[string]struct{}.
+  # The literal may be a Go []string, and a comment in it may start with # or //.
+  words: &words (?s)^(?=((frozenset|set|tuple|list)\((\s|(#|//)[^\n]*)*|\[\]string|map\[string\](bool|struct\{\}))?[\[({](\s|(#|//)[^\n]*)*(("[^"\\_/0-9A-Z\n]*"|'[^'\\_/0-9A-Z\n]*')(\s*:\s*(true|\{\}))?(\s|(#|//)[^\n]*)*,(\s|(#|//)[^\n]*)*)*("[^"\\_/0-9A-Z\n]*"|'[^'\\_/0-9A-Z\n]*')(\s*:\s*(true|\{\}))?(\s|(#|//)[^\n]*)*,?(\s|(#|//)[^\n]*)*[\])}](\s|(#|//)[^\n]*)*\)?$)(.*?[\[({,](\s|(#|//)[^\n]*)*("[a-z]+([ '-][a-z]+)*"|'[a-z]+([ -][a-z]+)*')(?=(\s|(#|//)[^\n]*)*([,\])}]|:\s*(true|\{\})))){3}|^((frozenset|set|tuple|list)\()?("""|"|')\s*[a-z]+(['-][a-z]+)*(\s+[a-z]+(['-][a-z]+)*){2,}\s*("""|"|')\.split\(("[ ]"|'[ ]')?\)\)?$
   # A regex that alternates three or more words, with \b, \s and ? allowed in a word. An
-  # alternation after \. lists file extensions.
-  word-alternation: &word-alternation (?s).*((?<!\\\.)\((\?:|\?P<\w+>)?|\(\?[aiLmsux]+\)|["']\^?)((\\b)?[a-z]+\??(([ '-]|\\s[+*?]?)[a-z]+\??)*(\\b)?\|){2,}(\\b)?[a-z]+\??(([ '-]|\\s[+*?]?)[a-z]+\??)*(\\b)?(?=[|)"'])
+  # alternation after \. lists file extensions. The regex is a quoted or backquoted string, or
+  # the body of a JavaScript regex literal, which has no delimiter of its own.
+  word-alternation: &word-alternation (?s).*((?<!\\\.)\((\?:|\?P?<\w+>)?|\(\?[aiLmsux]+\)|(["'`]|^)\^?)((\\b)?[a-z]+\??(([ '-]|\\s[+*?]?)[a-z]+\??)*(\\b)?\|){2,}(\\b)?[a-z]+\??(([ '-]|\\s[+*?]?)[a-z]+\??)*(\\b)?(?=[|)"'`]|$)
+  # Test files, named as each toolchain finds them: `go test` reads *_test.go, and Jest and Vitest
+  # read *.test.*, *.spec.* and __tests__ by default. A word list in a test is fixture or expected
+  # output, not a vocabulary the product decides with.
+  go-tests: &go-tests ["*_test.go"]
+  js-tests: &js-tests ["*.test.*", "*.spec.*", "__tests__"]
+  # The JavaScript string methods that fold case or whitespace; codes are folded to capitals.
+  js-fold: &js-fold ^(toLowerCase|toLocaleLowerCase|trim|trimStart|trimEnd)$
   # A regex that reads SQL: a SQL keyword, or a word SQL shares with prose beside an identifier class.
   sql: &sql (?is).*((select|where|join|having|coalesce|union|returning|ilike|distinct|intersect|insert|truncate|(group|order)\\s[*+]?by)(\\b|\\s)|(\\b|\\s[*+?]?|[^a-z\\])(as|on|from|into|values|limit|offset|over)(\\s|\\b).*\[a-z_\]|\[a-z_\].*(\\b|\\s[*+?]?|[^a-z\\])(as|on|from|into|values|limit|offset|over)(\\s|\\b))
   # A regex that reads markup: a tag (<a, </, <!--, <\w), a tag body ([^>]), an attribute (href=),
@@ -243,14 +254,14 @@ rules:
   - id: ep-word-set
     languages: [python]
     severity: ERROR
-    message: >-
+    message: &word-set-message >-
       ep-word-set: a name holds three or more words. A word list in code decides what a
       text means by its spelling, so it misses phrasings, negations and other languages;
       or it fixes in code a vocabulary that the customer's data or settings define, which
       then changes only with a deploy. Sound shapes: read the values from the customer's
       data or settings, let a model read the text through a structured-output schema, or
       let the interface ask. A closed set that a schema, protocol or provider fixes is
-      fine: keep it with `# nosemgrep: ep-word-set -- <reason>`, which the reviewer
+      fine: keep it with a `nosemgrep: ep-word-set -- <reason>` comment, which the reviewer
       checks. If you cannot decide, ask the operator.
     metadata:
       example: |
@@ -270,15 +281,15 @@ rules:
   - id: ep-word-search
     languages: [python]
     severity: ERROR
-    message: >-
+    message: &word-search-message >-
       ep-word-search: code looks for any of three or more words in a value: a regex that
       alternates words, or a loop over a list of words. Whatever the value is named, the
       search decides what it means by its spelling, and it misses phrasings, negations and
       other languages. Sound shapes: let a model read the text through a structured-output
       schema, read the values from the customer's data or settings, or let the interface
-      ask. A closed set that a schema, protocol or provider fixes is fine: keep it with
-      `# nosemgrep: ep-word-search -- <reason>`, which the reviewer checks. If you cannot
-      decide, ask the operator.
+      ask. A closed set that a schema, protocol or provider fixes is fine: keep it with a
+      `nosemgrep: ep-word-search -- <reason>` comment, which the reviewer checks. If you
+      cannot decide, ask the operator.
     metadata:
       example: |
         THANKS = re.compile(r"\b(?:thanks|thank you|cheers)\b", re.I)
@@ -329,16 +340,16 @@ rules:
   - id: ep-word-membership
     languages: [python]
     severity: ERROR
-    message: >-
+    message: &word-membership-message >-
       ep-word-membership: code tests whether a value is one of three or more words, or one
       of a constant's values folded the way the value is. Whatever the value is named, the
       test decides what it means by its spelling, and it misses phrasings, negations and
       other languages; or it fixes in code a vocabulary that the customer's data or
       settings define. Sound shapes: let a model read the text through a structured-output
       schema, read the values from the customer's data or settings, or let the interface
-      ask. A closed set that a schema, protocol or provider fixes is fine: keep it with
-      `# nosemgrep: ep-word-membership -- <reason>`, which the reviewer checks. If you
-      cannot decide, ask the operator.
+      ask. A closed set that a schema, protocol or provider fixes is fine: keep it with a
+      `nosemgrep: ep-word-membership -- <reason>` comment, which the reviewer checks. If
+      you cannot decide, ask the operator.
     metadata:
       example: |
         if answer.strip().lower() in ("yes", "yeah", "sure"): ...
@@ -388,6 +399,241 @@ rules:
                   - metavariable-regex:
                       metavariable: $M
                       regex: ^(lower|casefold|strip|lstrip|rstrip)$
+          - metavariable-regex:
+              metavariable: $C
+              regex: ^_?[A-Z][A-Z0-9_]*$
+
+  # The same three word rules in TypeScript and JavaScript, and ep-word-set and ep-word-search in Go.
+  # Each keeps its Python rule's id and message, so one `nosemgrep: <rule-id>` names it in any language.
+  - id: ep-word-set-hint
+    languages: [typescript, javascript]
+    # Its own id: SARIF keeps one level per rule id, so sharing Python's ERROR id would lower that rule too.
+    # WARNING, not ERROR: in the audit before release, most module-level token lists in these languages were closed
+    # sets (statuses, modes, keys) and the syntax does not tell them from a word list; the reviewer sees each one.
+    severity: WARNING
+    message: *word-set-message
+    metadata:
+      example: |
+        const GREETINGS = new Set(["hi", "hello", "good morning"]);
+    paths:
+      exclude: *js-tests
+    patterns:
+      # A declaration, assignment or class field; semgrep drops a TypeScript `as const` from $WORDS.
+      - pattern-either:
+          - pattern: $NAME = $WORDS
+          - pattern: $NAME = Object.freeze($WORDS)
+          # semgrep matches `new Set<T>(...)` whatever T is, so the type argument is read from the text.
+          - patterns:
+              - pattern: $NAME = new Set($WORDS)
+              - pattern: $NAME = $VALUE
+              - metavariable-regex:
+                  metavariable: $VALUE
+                  regex: ^new\s+Set\s*(<\s*string\s*>\s*)?\(
+      - metavariable-regex:
+          metavariable: $WORDS
+          regex: *words
+      # A list declared as an array of a type other than string holds that type's values, and the
+      # compiler checks each one: the vocabulary is the type's. `var` matches const and let too.
+      # semgrep keeps no type argument in $T, so Array<T> and Set<T> are still reported.
+      - pattern-either:
+          - patterns:
+              - pattern: $NAME = $ANY
+              - pattern-not-inside: 'var $NAME: $T = $X;'
+              - pattern-not-inside: 'class $C { ... $NAME: $T = $X; ... }'
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: 'var $NAME: $T = $X;'
+                  - pattern-inside: 'class $C { ... $NAME: $T = $X; ... }'
+              - metavariable-regex:
+                  metavariable: $T
+                  regex: ^(string\[\]|Array|ReadonlyArray|Set|ReadonlySet)$
+
+  - id: ep-word-set-hint
+    languages: [go]
+    # Its own id: SARIF keeps one level per rule id, so sharing Python's ERROR id would lower that rule too.
+    # WARNING, not ERROR: in the audit before release, most module-level token lists in these languages were closed
+    # sets (statuses, modes, keys) and the syntax does not tell them from a word list; the reviewer sees each one.
+    severity: WARNING
+    message: *word-set-message
+    metadata:
+      example: |
+        var greetings = map[string]bool{"hi": true, "hello": true, "good morning": true}
+    paths:
+      exclude: *go-tests
+    patterns:
+      - pattern-either:
+          - pattern: $NAME = $WORDS
+          - pattern: $NAME := $WORDS
+      - metavariable-regex:
+          metavariable: $WORDS
+          regex: *words
+
+  - id: ep-word-search
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: *word-search-message
+    metadata:
+      example: |
+        const THANKS = /\b(?:thanks|thank you|cheers)\b/i;
+        if (["urgent", "asap", "today"].some((word) => value.includes(word))) { ... }
+    paths:
+      exclude: *js-tests
+    pattern-either:
+      # A regex that alternates words. $PAT is a regex literal's body, or the string given to RegExp.
+      - patterns:
+          - pattern-either:
+              - pattern: /$PAT/
+              - pattern: new RegExp($PAT, ...)
+              - pattern: RegExp($PAT, ...)
+          - metavariable-regex:
+              metavariable: $PAT
+              regex: *word-alternation
+          # The regex itself: semgrep's constant propagation also matches each use of a regex constant.
+          - focus-metavariable: $PAT
+      # An array method or a for-of loop that tests each of three or more words against a value.
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: $WORDS.$LOOP(($W) => $E)
+                      - pattern-inside: $WORDS.$LOOP(($W) => { ... })
+                      - pattern-inside: '$WORDS.$LOOP(function ($W) { ... })'
+                  - metavariable-regex:
+                      metavariable: $LOOP
+                      regex: ^(some|every|find|findIndex|findLast|findLastIndex|filter)$
+              - pattern-inside: for (const $W of $WORDS) $BODY
+              - pattern-inside: for (let $W of $WORDS) $BODY
+          - metavariable-regex:
+              metavariable: $WORDS
+              regex: *words
+          - pattern-either:
+              - pattern: $X === $W
+              - pattern: $W === $X
+              - pattern: $X == $W
+              - pattern: $W == $X
+              - pattern: new RegExp($W, ...)
+              - patterns:
+                  - pattern: $X.$M($W, ...)
+                  # The string methods that look for a substring or a match.
+                  - metavariable-regex:
+                      metavariable: $M
+                      regex: ^(includes|startsWith|endsWith|indexOf|lastIndexOf|search|match|matchAll)$
+          # A loop word compared with a string literal picks the case to run, not a word in a value.
+          - pattern-not: $W === "..."
+          - pattern-not: '"..." === $W'
+          - pattern-not: $W == "..."
+          - pattern-not: '"..." == $W'
+
+  - id: ep-word-search
+    languages: [go]
+    severity: ERROR
+    message: *word-search-message
+    metadata:
+      example: |
+        thanks := regexp.MustCompile(`(?i)\b(?:thanks|thank you|cheers)\b`)
+        for _, word := range []string{"urgent", "asap", "today"} { if strings.Contains(value, word) { ... } }
+    paths:
+      exclude: *go-tests
+    pattern-either:
+      - patterns:
+          - pattern: regexp.$FN($PAT, ...)
+          - metavariable-regex:
+              metavariable: $FN
+              regex: ^(MustCompile|Compile|MustCompilePOSIX|CompilePOSIX|MatchString|Match|MatchReader)$
+          - metavariable-regex:
+              metavariable: $PAT
+              regex: *word-alternation
+      # A range loop or a slices search that tests each of three or more words against a value.
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  for _, $W := range $WORDS { ... }
+              - pattern-inside: 'slices.ContainsFunc($WORDS, func($W string) bool { ... })'
+              - pattern-inside: 'slices.IndexFunc($WORDS, func($W string) bool { ... })'
+          - metavariable-regex:
+              metavariable: $WORDS
+              regex: *words
+          - pattern-either:
+              - pattern: $X == $W
+              - pattern: $W == $X
+              - pattern: strings.EqualFold($W, $X)
+              - pattern: regexp.MatchString($W, ...)
+              - patterns:
+                  - pattern: strings.$M($X, $W)
+                  # The strings functions that look for a substring or compare.
+                  - metavariable-regex:
+                      metavariable: $M
+                      regex: ^(Contains|HasPrefix|HasSuffix|Index|LastIndex|Count|EqualFold)$
+          # A loop word compared with a string literal picks the case to run, not a word in a value.
+          - pattern-not: $W == "..."
+          - pattern-not: '"..." == $W'
+
+  - id: ep-word-membership
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: *word-membership-message
+    metadata:
+      example: |
+        if (["yes", "yeah", "sure"].includes(answer.trim().toLowerCase())) { ... }
+        const known = new Set(WORDS.map((word) => normalise(word)));
+        if (known.has(normalise(value))) { ... }
+    paths:
+      exclude: *js-tests
+    pattern-either:
+      # Three or more words tested against a value folded for case or whitespace. Unlike Python,
+      # the value must be folded: an unfolded value is the program's own token (a status, a key)
+      # far more often than written words.
+      - patterns:
+          - pattern-either:
+              - pattern: $WORDS.includes($X.$FOLD(...))
+              - pattern: $WORDS.indexOf($X.$FOLD(...))
+              - pattern: new Set($WORDS).has($X.$FOLD(...))
+          - metavariable-regex:
+              metavariable: $FOLD
+              regex: *js-fold
+          - metavariable-regex:
+              metavariable: $WORDS
+              regex: *words
+      # A value folded and looked up among a constant's values folded the same way, as in Python.
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - patterns:
+                          - pattern-either:
+                              - pattern-inside: |
+                                  $S = new Set($C.map(($K) => $F($K)));
+                                  ...
+                              - pattern-inside: |
+                                  $S = $C.map(($K) => $F($K));
+                                  ...
+                          - pattern-either:
+                              - pattern: $S.has($F($X))
+                              - pattern: $S.includes($F($X))
+                      - pattern: $C.map(($K) => $F($K)).includes($F($X))
+                      - pattern: new Set($C.map(($K) => $F($K))).has($F($X))
+                  # A type conversion is not a fold.
+                  - metavariable-regex:
+                      metavariable: $F
+                      regex: ^(?!(String|Number|BigInt|Boolean)$)
+              - patterns:
+                  - pattern-either:
+                      - patterns:
+                          - pattern-either:
+                              - pattern-inside: |
+                                  $S = new Set($C.map(($K) => $K.$M()));
+                                  ...
+                              - pattern-inside: |
+                                  $S = $C.map(($K) => $K.$M());
+                                  ...
+                          - pattern-either:
+                              - pattern: $S.has($X.$M())
+                              - pattern: $S.includes($X.$M())
+                      - pattern: $C.map(($K) => $K.$M()).includes($X.$M())
+                      - pattern: new Set($C.map(($K) => $K.$M())).has($X.$M())
+                  - metavariable-regex:
+                      metavariable: $M
+                      regex: *js-fold
           - metavariable-regex:
               metavariable: $C
               regex: ^_?[A-Z][A-Z0-9_]*$
