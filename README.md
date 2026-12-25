@@ -186,8 +186,13 @@ shows each finding's id, which is the one its `nosemgrep` comment names:
   folded (for example lowercased) and looked up among a constant's values folded the same way. In
   TypeScript and JavaScript, the value tested against the words must be folded too (`trim`,
   `toLowerCase`): an unfolded value there is most often the program's own status or key.
+  In Python, an unfolded value named `format` or `..._format` is not reported.
 - `ep-lexical-intent` (Python): one or two words, a word constant or a word regex, used on a value named
   for a person's text (`text`, `question`, `reply` and the like).
+  Two uses of such a name are not text and are not reported: a key looked for in a name that the same
+  function reads by a string key (`"error" in reply` beside `reply["error"]`), and a record's own field
+  compared with one word (`step["kind"] == "page"`; the fields are `step`, `kind`, `type`, `state`,
+  `status`, `code`, `op`, `action` and `id`).
 
 The TypeScript, JavaScript and Go rules skip test files, as each toolchain names them: `*_test.go`, and
 `*.test.*`, `*.spec.*` and `__tests__`. A word list in a test is a fixture or an expected output.

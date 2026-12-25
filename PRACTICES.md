@@ -112,7 +112,9 @@ These practices have no automated enforcer; they rely on the author and the inde
   other than `string`; in TypeScript, JavaScript and Go, word lists in test files; a verbose-mode or capitalised
   regex, or one built with `"|".join(...)`; a word added to an old loop's word literal on a line other
   than its test; and a word list that also holds a key, code, digit or capital. One or two words are
-  found only in a Python value named for a person's text. Review covers the rest.
+  found only in a Python value named for a person's text, and not when a function uses that name both as
+  text and as a mapping, nor in a field such as `status` or `action` that holds a person's words. Review
+  covers the rest.
 
 An automated enforcer for a gap is welcome when it passes K1: what it prevents must outweigh what its
 wrong fires cost.
