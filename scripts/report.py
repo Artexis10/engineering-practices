@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Render the Quality report and publish it: the job summary and one sticky PR comment.
 
-Reads what scripts/checks.sh left in EP_OUT, measures proof weight with git and
+Reads what scripts/checks.sh left in EP_OUT, or in a job of its own the gate job's artifact in the
+folder EP_ARTIFACT, measures proof weight with git and
 test-job runtime with the GitHub Actions API. It never fails the job: a measure
 it cannot compute says "not run" and why, never zero.
 
@@ -13,11 +14,13 @@ on one line, and keeps every failure, finding and "not run" in full.
 import fnmatch
 import json
 import os
+import re
 import statistics
 import subprocess
 import time
 import urllib.error
 import urllib.request
+import zipfile
 from datetime import datetime
 from pathlib import Path
 
@@ -49,16 +52,38 @@ SAMPLES, MINIMUM = 5, 3  # main runs in the runtime median; fewer than MINIMUM i
 
 env = os.environ.get
 OUT = Path(env("EP_OUT") or Path(os.environ["RUNNER_TEMP"]) / "engineering-practices" / "out")
+
+
+def unpack(folder):
+    """Fill OUT from the gate job's artifact: the one zip in `folder`.
+
+    That job ran the pull request's code, which could forge the zip, and an entry's path can point
+    outside any folder. So nothing is extracted: each file this report reads (action.yml uploads the same
+    ones) is looked up by its exact name and written under that name.
+    """
+    wanted = ["budget", "config.json", "merge_base", "setup.reason"]
+    wanted += [f"{check}.{kind}" for check, _ in GATE + MEASURES for kind in ("status", "findings")]
+    try:
+        OUT.mkdir(parents=True, exist_ok=True)
+        # The time budget covers one job. This one starts its own: the gate job's start is long past.
+        (OUT / "started").write_text(str(int(time.time())))
+        [path] = folder.iterdir()
+        with zipfile.ZipFile(path) as archive:
+            for name in set(wanted).intersection(archive.namelist()):
+                (OUT / name).write_bytes(archive.read(name))
+    except Exception as error:  # noqa: BLE001 - a result that did not arrive is reported as "not run"
+        print(f"::warning::The gate job's results could not be read: {error!r}")
+
+
+if env("EP_ARTIFACT"):
+    unpack(Path(env("EP_ARTIFACT")))
+
 # The checks share one time budget from their first start, both recorded by checks.sh; the report may
 # run RESERVE seconds past it to post, and the runtime measure stops POSTING seconds before that so
 # posting keeps its time. Without the record the budget is unknown and the report has no deadline.
 RESERVE, POSTING = 60, 20
-_started, _budget = OUT / "started", OUT / "budget"
-DEADLINE = (
-    int(_started.read_text()) + int(_budget.read_text()) + RESERVE
-    if _started.exists() and _budget.exists()
-    else None
-)
+_clock = [path.read_text().strip() if path.exists() else "" for path in (OUT / "started", OUT / "budget")]
+DEADLINE = sum(map(int, _clock)) + RESERVE if all(re.fullmatch(r"[0-9]{1,12}", value) for value in _clock) else None
 
 
 class BudgetSpent(Exception):
@@ -221,6 +246,8 @@ def runner(job):
 
 def runtime(config):
     names = config.get("test_jobs") or []
+    if not (OUT / "config.json").exists() and Path(".github/quality.yml").exists():
+        return ["Not run: the checks left no configuration."]
     if not names:
         return ["Not configured: no `test_jobs` in `.github/quality.yml`."]
     repo, run_id, branch = env("GITHUB_REPOSITORY"), env("GITHUB_RUN_ID"), env("EP_DEFAULT_BRANCH")
@@ -282,7 +309,10 @@ def render():
     job times are read once; each form reads the check results again from EP_OUT."""
     config = json.loads(read("config.json") or "null")
     config = config if isinstance(config, dict) else {}
+    # In a job of its own the report gets this value from a job that may have run the repository's code, so
+    # it goes to git only as a commit id, never as an option.
     base = read("merge_base")
+    base = base if re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", base or "") else None
     head = git("rev-parse", "--short", "HEAD").stdout.strip()
     against = f"against base `{base[:7]}`" if base else "with no base"
     unknown_budget = ["", "Time budget unknown: the checks recorded none, so the report ran without a deadline."]

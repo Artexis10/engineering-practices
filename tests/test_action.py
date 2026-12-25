@@ -12,6 +12,7 @@ import os
 import subprocess
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
@@ -430,6 +431,114 @@ class Gate(unittest.TestCase):
             ],
         )
 
+    def test_a_machines_reply_and_a_named_format_pass(self):
+        # `reply` is a mapping here: the function reads it by a string key, which text does not allow.
+        checks = (
+            "import json\n\n\n"
+            "def read_worker(line):\n"
+            "    reply = json.loads(line)\n"
+            '    if "error" in reply:\n'
+            '        raise RuntimeError(str(reply["error"]))\n'
+            "    return reply\n\n\n"
+            "def is_whole(line, rows):\n"
+            "    reply = json.loads(line)\n"
+            "    match reply:\n"
+            '        case {"outcome": "done"}:\n'
+            '            return not rows or ("shape" in reply and isinstance(reply.get("reads"), list))\n'
+            "    return False\n\n\n"
+            "def upload_page(replies):\n"
+            "    for reply in replies:\n"
+            '        yield next((step["url"] for step in reply["next"] if step["step"] == "page"), None)\n\n\n'
+            "def sends(replies):\n"
+            '    return [next(step for step in reply["next"] if step["step"] == "send") for reply in replies]\n\n\n'
+            "def refuse(output_format):\n"
+            '    return output_format is not None and output_format not in {"json", "markdown", "csv"}\n'
+        )
+        code, out = gate(SEMGREP, {"src/worker.py": checks})
+        self.assertEqual((code, result(out, "semgrep")), (0, ("passed", "")))
+
+    def test_words_beside_a_machines_reply_or_a_format_still_fail(self):
+        # Near twins of the case above: each line decides what a person meant.
+        checks = (
+            "from src.words import CONFIRM_WORDS\n\n\n"
+            "def agrees(reply):\n"
+            '    return "yes" in reply\n\n\n'
+            "def agrees_in_a_field(reply):\n"
+            '    return "yes" in reply["text"]\n\n\n'
+            "def agrees_after_unwrapping(reply):\n"
+            '    reply = reply["body"]\n'
+            '    return "yes" in reply\n\n\n'
+            "def agrees_in_a_turn(reply):\n"
+            '    return any(turn["said"] == "yes" for turn in reply["turns"])\n\n\n'
+            "def wants_a_table(output_format):\n"
+            '    return output_format.strip().lower() in ("table", "grid", "sheet")\n\n\n'
+            "def agrees_formatted(formatted):\n"
+            '    return formatted in ("yes", "yeah", "sure")\n\n\n'
+            "def helper(reply, other):\n"
+            '    return other["error"] if "sorry" in reply else None\n\n\n'
+            "def confirms(reply):\n"
+            '    return reply["action"].lower() in CONFIRM_WORDS\n\n\n'
+            "def agrees_when_wrapped(reply):\n"
+            "    if isinstance(reply, dict):\n"
+            '        reply = reply["body"]\n'
+            '    return "yes" in reply\n\n\n'
+            "def agrees_after_a_try(reply):\n"
+            "    try:\n"
+            '        reply = reply.get("body", "")\n'
+            "    except AttributeError:\n"
+            "        pass\n"
+            '    return "yes" in reply\n\n\n'
+            "def agrees_as_text(reply):\n"
+            '    kind = reply["kind"]\n'
+            "    reply = str(reply)\n"
+            '    return kind if "yes" in reply else None\n\n\n'
+            "def agrees_in_a_format(format):\n"
+            '    return format in ("yes", "yeah", "sure")\n\n\n'
+            "def judges_a_format(self):\n"
+            '    return self.reply.format not in ("nice", "good", "json")\n\n\n'
+            "def agrees_in_an_item(reply):\n"
+            '    for reply in reply["items"]:\n'
+            '        if "yes" in reply:\n'
+            "            return True\n"
+            "    return False\n\n\n"
+            "def agrees_in_any_item(reply):\n"
+            '    return any("yes" in reply for reply in reply["items"])\n\n\n'
+            "def lists_agreeing_items(reply):\n"
+            '    return [1 for reply in reply["items"] if "yes" in reply]\n\n\n'
+            "def agreeing_items(reply):\n"
+            '    return {reply for reply in reply["items"] if "yes" in reply}\n\n\n'
+            "def agrees_once_unwrapped(reply):\n"
+            '    if (reply := reply["body"]) is None:\n'
+            "        return False\n"
+            '    return "yes" in reply\n'
+        )
+        code, out = gate(SEMGREP, {"src/person.py": checks})
+        status, findings = result(out, "semgrep")
+        self.assertEqual(code, 1, status)
+        self.assertEqual(
+            sorted((":".join(line.split(":")[:3]) for line in findings.splitlines()), key=lambda f: int(f.split(":")[1])),
+            [
+                "src/person.py:5: ep-lexical-intent",
+                "src/person.py:9: ep-lexical-intent",
+                "src/person.py:14: ep-lexical-intent",
+                "src/person.py:18: ep-lexical-intent",
+                "src/person.py:22: ep-word-membership",
+                "src/person.py:26: ep-word-membership",
+                "src/person.py:30: ep-lexical-intent",
+                "src/person.py:34: ep-lexical-intent",
+                "src/person.py:40: ep-lexical-intent",
+                "src/person.py:48: ep-lexical-intent",
+                "src/person.py:54: ep-lexical-intent",
+                "src/person.py:58: ep-word-membership",
+                "src/person.py:62: ep-word-membership",
+                "src/person.py:67: ep-lexical-intent",
+                "src/person.py:73: ep-lexical-intent",
+                "src/person.py:77: ep-lexical-intent",
+                "src/person.py:81: ep-lexical-intent",
+                "src/person.py:87: ep-lexical-intent",
+            ],
+        )
+
     def test_word_added_to_an_old_multiline_word_set_fails(self):
         # The finding spans the literal and starts on its first line, which the pull request leaves alone.
         old = 'FILLER = {\n    "um",\n    "uh",\n    "er",\n}\n'
@@ -639,6 +748,61 @@ class Report(unittest.TestCase):
         self.assertEqual(row(report, "product"), ["product", "2", "3", "1"])  # notes.txt matches no class
         self.assertEqual(row(report, "tests"), ["tests", "1", "3", "0"])
         self.assertIn("Product +3 lines against proof +3 lines (tests)", report)
+
+    def test_a_forged_base_commit_reaches_git_as_no_option(self):
+        # In a job of its own the report reads what an earlier job wrote, and that job may have run the pull request's code.
+        path, base_commit = repository({**SEMGREP, "src/app.py": "x = 1\n"}, {"src/app.py": "x = 2\n"})
+        _, out = run(path, base_commit, str(SCRIPTS / "checks.sh"), "gate")
+        written = out / "written-by-git"
+        (out / "merge_base").write_text(f"--output={written}\n")
+        report, _ = run(path, base_commit, "python3", str(SCRIPTS / "report.py"), EP_OUT=str(out))
+        self.assertEqual(report.returncode, 0, report.stderr)
+        self.assertFalse(written.exists())
+        self.assertIn("with no base", report.stdout)
+
+    def test_a_report_without_the_gates_results_says_not_run(self):
+        path, base_commit = repository({**SEMGREP, "src/app.py": "x = 1\n"}, {"src/app.py": "x = 2\n"})
+        out = Path(tempfile.mkdtemp(prefix="ep-none-"))
+        (out / "started").write_text("soon\n")
+        (out / "budget").write_text("long\n")
+        report, _ = run(path, base_commit, "python3", str(SCRIPTS / "report.py"), EP_OUT=str(out))
+        self.assertEqual(report.returncode, 0, report.stderr)
+        self.assertIn("Not run: the checks left no configuration.", report.stdout)
+        self.assertNotIn("Not configured: no `test_jobs`", report.stdout)
+
+    def test_a_forged_artifact_writes_only_the_results_the_report_reads(self):
+        # The report job holds the token, and code of the pull request could have made the zip.
+        path, base_commit = repository({**SEMGREP, "src/app.py": "x = 1\n"}, {"src/app.py": "x = 2\n"})
+        root = Path(tempfile.mkdtemp(prefix="ep-job-"))
+        script = root / "scripts" / "report.py"
+        for file in (script, root / "artifact" / "results.zip"):
+            file.parent.mkdir()
+            file.write_text("untouched\n")
+        with zipfile.ZipFile(root / "artifact" / "results.zip", "w") as archive:
+            for name in ("x/../../scripts/report.py", "../scripts/report.py", str(script), "x/../../new", "x/ruff.status"):
+                archive.writestr(name, "forged\n")
+            archive.writestr("semgrep.status", "failed: 1 on added lines\n")
+            archive.writestr("semgrep.findings", "src/app.py:1: from the gate job\n")
+            archive.writestr("budget", "600\n")
+        env = {"EP_OUT": str(root / "out"), "EP_ARTIFACT": str(root / "artifact")}
+        report, _ = run(path, base_commit, "python3", str(SCRIPTS / "report.py"), **env)
+        self.assertEqual(report.returncode, 0, report.stderr)
+        self.assertIn("src/app.py:1: from the gate job", report.stdout)
+        self.assertNotIn("Time budget unknown", report.stdout)
+        self.assertEqual(script.read_text(), "untouched\n")
+        self.assertEqual(
+            sorted(str(file.relative_to(root)) for file in root.rglob("*") if file.is_file()),
+            ["artifact/results.zip", "out/budget", "out/semgrep.findings", "out/semgrep.status", "out/started", "scripts/report.py"],
+        )
+
+    def test_an_artifact_that_cannot_be_read_says_not_run(self):
+        path, base_commit = repository({**SEMGREP, "src/app.py": "x = 1\n"}, {"src/app.py": "x = 2\n"})
+        root = Path(tempfile.mkdtemp(prefix="ep-job-"))
+        env = {"EP_OUT": str(root / "out"), "EP_ARTIFACT": str(root / "artifact")}  # the download failed: no folder
+        report, _ = run(path, base_commit, "python3", str(SCRIPTS / "report.py"), **env)
+        self.assertEqual(report.returncode, 0, report.stderr)
+        self.assertIn("::warning::The gate job's results could not be read", report.stdout)
+        self.assertIn("### Gate: not run", report.stdout)
 
     def test_lockfiles_count_as_generated_even_under_a_product_glob(self):
         config = "classes:\n  tests: ['tests/*']\n  product: ['web/*']\n"

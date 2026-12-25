@@ -63,6 +63,32 @@ Add one job to the repository's pull-request workflow:
       - uses: Artexis10/engineering-practices@v1
 ```
 
+When the test jobs are slow, split the job in two, so that the gate answers without waiting for them.
+The gate job keeps its results as an artifact of the run, and nothing runs twice:
+
+```yaml
+  quality:                 # fails on a finding; needs no test job; `permissions: contents: read` is enough
+    # ... the same `if`, runner, timeout and checkout as above
+      - uses: Artexis10/engineering-practices@v1
+        with:
+          part: gate
+  quality-report:          # posts the report; keeps the permissions above
+    needs: [quality, test]
+    # ... the same `if`, runner, timeout and checkout as above
+      - uses: Artexis10/engineering-practices@v1
+        with:
+          part: report
+```
+
+`part` is `all` (the default), `gate` or `report`, in lowercase; the action refuses any other value.
+GitHub fetches `actions/upload-artifact` and `actions/download-artifact` when the job starts, also for a
+caller that sets no `part` and never runs them. The action pins both by commit. A repository that allows
+only listed actions must allow these two as well.
+
+The gate keeps the job name `quality`, so a rule that requires that check still stops a merge. Never
+require only `quality-report`: it passes when the gate fails. `!cancelled()` in its `if` lets the report
+follow a failed gate. Give the two jobs different concurrency groups.
+
 Then commit `.github/quality.yml` (below). The workflow should also run on pushes to the default branch,
 so the runtime measure has main runs to compare with.
 
@@ -85,8 +111,12 @@ jobs would. So check out with
 to the report step only), and run it on `pull_request`; the action refuses `pull_request_target`,
 which would hand that code a write token and the repository's secrets. That code can still write
 `$GITHUB_ENV` and `$GITHUB_PATH` and so reach the report step, which holds the job's token; this matters
-for Dependabot runs, which get the permissions the job declares. The fix, not yet done, is to run the
-report in a separate job that executes no repository code.
+for Dependabot runs, which get the permissions the job declares. The split into two jobs above closes
+that path, as long as you add no step to the report job that runs repository code: the action runs none
+there, and it does not extract the gate job's artifact. It reads the few result files it needs from the
+archive by name, so a forged archive cannot write or replace any other file in the job that holds the
+token. Those results still come from the job that runs the pull request's code, so that code could forge
+what the report says, as it can in one job.
 
 **What counts as added.** A finding fails the gate only on a line the pull request adds, measured against
 the base branch as it is now: on the merge ref that `actions/checkout` checks out, that is HEAD's first
@@ -165,8 +195,14 @@ shows each finding's id, which is the one its `nosemgrep` comment names:
   folded (for example lowercased) and looked up among a constant's values folded the same way. In
   TypeScript and JavaScript, the value tested against the words must be folded too (`trim`,
   `toLowerCase`): an unfolded value there is most often the program's own status or key.
+  In Python, an unfolded value named `format` or `..._format` is not
+  reported when every word is a file format (`json`, `markdown`, `csv` and the like).
 - `ep-lexical-intent` (Python): one or two words, a word constant or a word regex, used on a value named
   for a person's text (`text`, `question`, `reply` and the like).
+  Two uses of such a name are not text and are not reported: a key looked for in a name that the same
+  function reads by a string key (`"error" in reply` beside `reply["error"]`), and a record's own field
+  compared with one word (`step["kind"] == "page"`; the fields are `step`, `kind`, `type`, `state`,
+  `status`, `code`, `op`, `action` and `id`).
 
 The TypeScript, JavaScript and Go rules skip test files, as each toolchain names them: `*_test.go`, and
 `*.test.*`, `*.spec.*` and `__tests__`. A word list in a test is a fixture or an expected output.

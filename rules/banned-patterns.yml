@@ -141,15 +141,60 @@ rules:
                     - pattern: '["...", ...]'
                 - pattern-not-regex: *words
           - focus-metavariable: $T
-      # A word or phrase looked for in the text, or the text compared with one.
+      # A word or phrase looked for in the text. A name that the same function reads by a string key is a
+      # mapping, and `in` tests its keys, unless the name gets a new value made from itself: by `=` or `:=` in
+      # the function, or by the `for` loop or comprehension around the test.
       - patterns:
           - pattern-either:
               - pattern: '"$W" in $T'
               - pattern: '"$W" not in $T'
+          - pattern-either:
+              - patterns:
+                  - pattern-either: # semgrep wants a positive pattern beside the two below
+                      - pattern: '"$W" in $T'
+                      - pattern: '"$W" not in $T'
+                  - pattern-not-inside: |
+                      def $F(...):
+                          ...
+                          <... $T["$K"] ...>
+                          ...
+                  - pattern-not-inside: |
+                      def $F(...):
+                          ...
+                          <... $T.get("$K", ...) ...>
+                          ...
+              - pattern-inside: |
+                  def $F(...):
+                      ...
+                      $T = <... $T ...>
+                      ...
+              - pattern-inside: |
+                  for $T in <... $T ...>:
+                      ...
+              - pattern-inside: '[$E for $T in <... $T ...>]' # also a generator; {...} is a set or a dict
+              - pattern-inside: '[$E for $T in <... $T ...> if $C]'
+              - pattern-inside: '{$E for $T in <... $T ...>}'
+              - pattern-inside: '{$E for $T in <... $T ...> if $C}'
+              - pattern-inside: |
+                  def $F(...):
+                      ...
+                      <... ($T := <... $T ...>) ...>
+                      ...
+          - metavariable-regex:
+              metavariable: $W
+              regex: ^[A-Za-z][A-Za-z' ]+$
+          - focus-metavariable: $T
+      # The text compared with a word or phrase.
+      - patterns:
+          - pattern-either:
               - pattern: $T == "$W"
               - pattern: $T != "$W"
               - pattern: $T.startswith("$W", ...)
               - pattern: $T.endswith("$W", ...)
+          # A record's own field, such as step["kind"], names what the record is; a person writes none of these.
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?s)^(?!.*(\[|\.get\()["'](step|kind|type|state|status|code|op|action|id)["'][\])]$)
           - metavariable-regex:
               metavariable: $W
               regex: ^[A-Za-z][A-Za-z' ]+$
@@ -366,6 +411,22 @@ rules:
           - metavariable-regex:
               metavariable: $WORDS
               regex: *words
+          # A value named for a format and tested against nothing but file formats is the program's own.
+          - pattern-either:
+              - patterns:
+                  - pattern-either: # semgrep wants a positive pattern beside the regex
+                      - pattern: $X in $WORDS
+                      - pattern: $X not in $WORDS
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: ^(?!([A-Za-z_]\w*\.)*(\w+_)?format$)
+              - patterns:
+                  - pattern-either:
+                      - pattern: $X in $WORDS
+                      - pattern: $X not in $WORDS
+                  - metavariable-regex:
+                      metavariable: $WORDS
+                      regex: (?s).*["'](?!(csv|docx|html|json|jsonl|markdown|md|ndjson|parquet|pdf|text|tsv|txt|xlsx|xml|yaml|yml)["'])[A-Za-z][^"']*["']
       # A value folded (case, accents, spaces) and looked up among a constant's values folded the
       # same way: the fold says the two are compared as written words, and the constant's words
       # often live in another file. A constant is named in capitals (PEP 8); a set folded from
