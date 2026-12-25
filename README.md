@@ -67,21 +67,22 @@ When the test jobs are slow, split the job in two, so that the gate answers with
 The gate job keeps its results as an artifact of the run, and nothing runs twice:
 
 ```yaml
-  quality-gate:            # needs no test job; `permissions: contents: read` is enough
+  quality:                 # fails on a finding; needs no test job; `permissions: contents: read` is enough
     # ... the same `if`, runner, timeout and checkout as above
       - uses: Artexis10/engineering-practices@v1
         with:
           part: gate
-  quality:                 # posts the report; keeps the permissions above
-    needs: [quality-gate, test]
+  quality-report:          # posts the report; keeps the permissions above
+    needs: [quality, test]
     # ... the same `if`, runner, timeout and checkout as above
       - uses: Artexis10/engineering-practices@v1
         with:
           part: report
 ```
 
-`!cancelled()` in the `if` of `quality` lets the report follow a failed gate. Give the two jobs
-different concurrency groups.
+The gate keeps the job name `quality`, so a rule that requires that check still stops a merge. Never
+require only `quality-report`: it passes when the gate fails. `!cancelled()` in its `if` lets the report
+follow a failed gate. Give the two jobs different concurrency groups.
 
 Then commit `.github/quality.yml` (below). The workflow should also run on pushes to the default branch,
 so the runtime measure has main runs to compare with.

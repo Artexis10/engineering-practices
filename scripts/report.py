@@ -54,12 +54,8 @@ OUT = Path(env("EP_OUT") or Path(os.environ["RUNNER_TEMP"]) / "engineering-pract
 # run RESERVE seconds past it to post, and the runtime measure stops POSTING seconds before that so
 # posting keeps its time. Without the record the budget is unknown and the report has no deadline.
 RESERVE, POSTING = 60, 20
-_started, _budget = OUT / "started", OUT / "budget"
-DEADLINE = (
-    int(_started.read_text()) + int(_budget.read_text()) + RESERVE
-    if _started.exists() and _budget.exists()
-    else None
-)
+_clock = [path.read_text().strip() if path.exists() else "" for path in (OUT / "started", OUT / "budget")]
+DEADLINE = sum(map(int, _clock)) + RESERVE if all(re.fullmatch(r"[0-9]{1,12}", value) for value in _clock) else None
 
 
 class BudgetSpent(Exception):
@@ -222,6 +218,8 @@ def runner(job):
 
 def runtime(config):
     names = config.get("test_jobs") or []
+    if not (OUT / "config.json").exists() and Path(".github/quality.yml").exists():
+        return ["Not run: the checks left no configuration."]
     if not names:
         return ["Not configured: no `test_jobs` in `.github/quality.yml`."]
     repo, run_id, branch = env("GITHUB_REPOSITORY"), env("GITHUB_RUN_ID"), env("EP_DEFAULT_BRANCH")

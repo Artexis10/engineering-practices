@@ -739,6 +739,16 @@ class Report(unittest.TestCase):
         self.assertFalse(written.exists())
         self.assertIn("with no base", report.stdout)
 
+    def test_a_report_without_the_gates_results_says_not_run(self):
+        path, base_commit = repository({**SEMGREP, "src/app.py": "x = 1\n"}, {"src/app.py": "x = 2\n"})
+        out = Path(tempfile.mkdtemp(prefix="ep-none-"))
+        (out / "started").write_text("soon\n")
+        (out / "budget").write_text("long\n")
+        report, _ = run(path, base_commit, "python3", str(SCRIPTS / "report.py"), EP_OUT=str(out))
+        self.assertEqual(report.returncode, 0, report.stderr)
+        self.assertIn("Not run: the checks left no configuration.", report.stdout)
+        self.assertNotIn("Not configured: no `test_jobs`", report.stdout)
+
     def test_lockfiles_count_as_generated_even_under_a_product_glob(self):
         config = "classes:\n  tests: ['tests/*']\n  product: ['web/*']\n"
         base = {".github/quality.yml": config, "web/package-lock.json": "{\n}\n"}
