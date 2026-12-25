@@ -63,6 +63,26 @@ Add one job to the repository's pull-request workflow:
       - uses: Artexis10/engineering-practices@v1
 ```
 
+When the test jobs are slow, split the job in two, so that the gate answers without waiting for them.
+The gate job keeps its results as an artifact of the run, and nothing runs twice:
+
+```yaml
+  quality-gate:            # needs no test job; `permissions: contents: read` is enough
+    # ... the same `if`, runner, timeout and checkout as above
+      - uses: Artexis10/engineering-practices@v1
+        with:
+          part: gate
+  quality:                 # posts the report; keeps the permissions above
+    needs: [quality-gate, test]
+    # ... the same `if`, runner, timeout and checkout as above
+      - uses: Artexis10/engineering-practices@v1
+        with:
+          part: report
+```
+
+`!cancelled()` in the `if` of `quality` lets the report follow a failed gate. Give the two jobs
+different concurrency groups.
+
 Then commit `.github/quality.yml` (below). The workflow should also run on pushes to the default branch,
 so the runtime measure has main runs to compare with.
 
@@ -85,8 +105,9 @@ jobs would. So check out with
 to the report step only), and run it on `pull_request`; the action refuses `pull_request_target`,
 which would hand that code a write token and the repository's secrets. That code can still write
 `$GITHUB_ENV` and `$GITHUB_PATH` and so reach the report step, which holds the job's token; this matters
-for Dependabot runs, which get the permissions the job declares. The fix, not yet done, is to run the
-report in a separate job that executes no repository code.
+for Dependabot runs, which get the permissions the job declares. The split into two jobs above closes
+that path: the job that posts runs no repository code. The results it reads still come from the job that
+does, so that code could forge them, as it can today.
 
 **What counts as added.** A finding fails the gate only on a line the pull request adds, measured against
 the base branch as it is now: on the merge ref that `actions/checkout` checks out, that is HEAD's first

@@ -36,3 +36,36 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: ./
+
+  # The same action in two jobs. The report job may not post, so it leaves one comment to `quality`.
+  split-gate:
+    if: ${{ github.event_name == 'pull_request' && !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./
+        with:
+          part: gate
+  split-report:
+    if: ${{ github.event_name == 'pull_request' && !cancelled() }}
+    needs: [split-gate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./
+        with:
+          part: report
+      # The report never fails its job, so prove here that the gate job's results arrived.
+      - run: test -s "$RUNNER_TEMP/engineering-practices/out/ruff.status"
