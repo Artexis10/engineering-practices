@@ -142,7 +142,8 @@ rules:
                 - pattern-not-regex: *words
           - focus-metavariable: $T
       # A word or phrase looked for in the text. A name that the same function reads by a string key is a
-      # mapping, and `in` tests its keys, unless the function gives the name a new value made from itself.
+      # mapping, and `in` tests its keys, unless the name gets a new value made from itself: by `=` or `:=` in
+      # the function, or by the `for` loop or comprehension around the test.
       - patterns:
           - pattern-either:
               - pattern: '"$W" in $T'
@@ -166,6 +167,18 @@ rules:
                   def $F(...):
                       ...
                       $T = <... $T ...>
+                      ...
+              - pattern-inside: |
+                  for $T in <... $T ...>:
+                      ...
+              - pattern-inside: '[$E for $T in <... $T ...>]' # also a generator; {...} is a set or a dict
+              - pattern-inside: '[$E for $T in <... $T ...> if $C]'
+              - pattern-inside: '{$E for $T in <... $T ...>}'
+              - pattern-inside: '{$E for $T in <... $T ...> if $C}'
+              - pattern-inside: |
+                  def $F(...):
+                      ...
+                      <... ($T := <... $T ...>) ...>
                       ...
           - metavariable-regex:
               metavariable: $W

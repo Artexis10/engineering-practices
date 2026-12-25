@@ -12,6 +12,7 @@ import os
 import subprocess
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
@@ -494,7 +495,22 @@ class Gate(unittest.TestCase):
             "def agrees_in_a_format(format):\n"
             '    return format in ("yes", "yeah", "sure")\n\n\n'
             "def judges_a_format(self):\n"
-            '    return self.reply.format not in ("nice", "good", "json")\n'
+            '    return self.reply.format not in ("nice", "good", "json")\n\n\n'
+            "def agrees_in_an_item(reply):\n"
+            '    for reply in reply["items"]:\n'
+            '        if "yes" in reply:\n'
+            "            return True\n"
+            "    return False\n\n\n"
+            "def agrees_in_any_item(reply):\n"
+            '    return any("yes" in reply for reply in reply["items"])\n\n\n'
+            "def lists_agreeing_items(reply):\n"
+            '    return [1 for reply in reply["items"] if "yes" in reply]\n\n\n'
+            "def agreeing_items(reply):\n"
+            '    return {reply for reply in reply["items"] if "yes" in reply}\n\n\n'
+            "def agrees_once_unwrapped(reply):\n"
+            '    if (reply := reply["body"]) is None:\n'
+            "        return False\n"
+            '    return "yes" in reply\n'
         )
         code, out = gate(SEMGREP, {"src/person.py": checks})
         status, findings = result(out, "semgrep")
@@ -515,6 +531,11 @@ class Gate(unittest.TestCase):
                 "src/person.py:54: ep-lexical-intent",
                 "src/person.py:58: ep-word-membership",
                 "src/person.py:62: ep-word-membership",
+                "src/person.py:67: ep-lexical-intent",
+                "src/person.py:73: ep-lexical-intent",
+                "src/person.py:77: ep-lexical-intent",
+                "src/person.py:81: ep-lexical-intent",
+                "src/person.py:87: ep-lexical-intent",
             ],
         )
 
@@ -748,6 +769,40 @@ class Report(unittest.TestCase):
         self.assertEqual(report.returncode, 0, report.stderr)
         self.assertIn("Not run: the checks left no configuration.", report.stdout)
         self.assertNotIn("Not configured: no `test_jobs`", report.stdout)
+
+    def test_a_forged_artifact_writes_only_the_results_the_report_reads(self):
+        # The report job holds the token, and code of the pull request could have made the zip.
+        path, base_commit = repository({**SEMGREP, "src/app.py": "x = 1\n"}, {"src/app.py": "x = 2\n"})
+        root = Path(tempfile.mkdtemp(prefix="ep-job-"))
+        script = root / "scripts" / "report.py"
+        for file in (script, root / "artifact" / "results.zip"):
+            file.parent.mkdir()
+            file.write_text("untouched\n")
+        with zipfile.ZipFile(root / "artifact" / "results.zip", "w") as archive:
+            for name in ("x/../../scripts/report.py", "../scripts/report.py", str(script), "x/../../new", "x/ruff.status"):
+                archive.writestr(name, "forged\n")
+            archive.writestr("semgrep.status", "failed: 1 on added lines\n")
+            archive.writestr("semgrep.findings", "src/app.py:1: from the gate job\n")
+            archive.writestr("budget", "600\n")
+        env = {"EP_OUT": str(root / "out"), "EP_ARTIFACT": str(root / "artifact")}
+        report, _ = run(path, base_commit, "python3", str(SCRIPTS / "report.py"), **env)
+        self.assertEqual(report.returncode, 0, report.stderr)
+        self.assertIn("src/app.py:1: from the gate job", report.stdout)
+        self.assertNotIn("Time budget unknown", report.stdout)
+        self.assertEqual(script.read_text(), "untouched\n")
+        self.assertEqual(
+            sorted(str(file.relative_to(root)) for file in root.rglob("*") if file.is_file()),
+            ["artifact/results.zip", "out/budget", "out/semgrep.findings", "out/semgrep.status", "out/started", "scripts/report.py"],
+        )
+
+    def test_an_artifact_that_cannot_be_read_says_not_run(self):
+        path, base_commit = repository({**SEMGREP, "src/app.py": "x = 1\n"}, {"src/app.py": "x = 2\n"})
+        root = Path(tempfile.mkdtemp(prefix="ep-job-"))
+        env = {"EP_OUT": str(root / "out"), "EP_ARTIFACT": str(root / "artifact")}  # the download failed: no folder
+        report, _ = run(path, base_commit, "python3", str(SCRIPTS / "report.py"), **env)
+        self.assertEqual(report.returncode, 0, report.stderr)
+        self.assertIn("::warning::The gate job's results could not be read", report.stdout)
+        self.assertIn("### Gate: not run", report.stdout)
 
     def test_lockfiles_count_as_generated_even_under_a_product_glob(self):
         config = "classes:\n  tests: ['tests/*']\n  product: ['web/*']\n"

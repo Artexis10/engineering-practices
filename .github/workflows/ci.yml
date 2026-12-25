@@ -49,6 +49,15 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      # A part in another case is refused, and no step of it runs.
+      - uses: ./
+        id: refused
+        continue-on-error: true
+        with:
+          part: Report
+      - run: test "$OUTCOME" = failure && test ! -e "$RUNNER_TEMP/engineering-practices"
+        env:
+          OUTCOME: ${{ steps.refused.outcome }}
       - uses: ./
         with:
           part: gate
@@ -68,4 +77,4 @@ jobs:
         with:
           part: report
       # The report never fails its job, so prove here that the gate job's results arrived.
-      - run: test -s "$RUNNER_TEMP/engineering-practices/out/ruff.status"
+      - run: for file in ruff.status budget config.json merge_base; do test -s "$RUNNER_TEMP/engineering-practices/out/$file"; done

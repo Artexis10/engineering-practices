@@ -80,6 +80,11 @@ The gate job keeps its results as an artifact of the run, and nothing runs twice
           part: report
 ```
 
+`part` is `all` (the default), `gate` or `report`, in lowercase; the action refuses any other value.
+GitHub fetches `actions/upload-artifact` and `actions/download-artifact` when the job starts, also for a
+caller that sets no `part` and never runs them. The action pins both by commit. A repository that allows
+only listed actions must allow these two as well.
+
 The gate keeps the job name `quality`, so a rule that requires that check still stops a merge. Never
 require only `quality-report`: it passes when the gate fails. `!cancelled()` in its `if` lets the report
 follow a failed gate. Give the two jobs different concurrency groups.
@@ -107,8 +112,11 @@ to the report step only), and run it on `pull_request`; the action refuses `pull
 which would hand that code a write token and the repository's secrets. That code can still write
 `$GITHUB_ENV` and `$GITHUB_PATH` and so reach the report step, which holds the job's token; this matters
 for Dependabot runs, which get the permissions the job declares. The split into two jobs above closes
-that path: the job that posts runs no repository code. The results it reads still come from the job that
-does, so that code could forge them, as it can today.
+that path, as long as you add no step to the report job that runs repository code: the action runs none
+there, and it does not extract the gate job's artifact. It reads the few result files it needs from the
+archive by name, so a forged archive cannot write or replace any other file in the job that holds the
+token. Those results still come from the job that runs the pull request's code, so that code could forge
+what the report says, as it can in one job.
 
 **What counts as added.** A finding fails the gate only on a line the pull request adds, measured against
 the base branch as it is now: on the merge ref that `actions/checkout` checks out, that is HEAD's first

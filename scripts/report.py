@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Render the Quality report and publish it: the job summary and one sticky PR comment.
 
-Reads what scripts/checks.sh left in EP_OUT, measures proof weight with git and
+Reads what scripts/checks.sh left in EP_OUT, or in a job of its own the gate job's artifact in the
+folder EP_ARTIFACT, measures proof weight with git and
 test-job runtime with the GitHub Actions API. It never fails the job: a measure
 it cannot compute says "not run" and why, never zero.
 
@@ -19,6 +20,7 @@ import subprocess
 import time
 import urllib.error
 import urllib.request
+import zipfile
 from datetime import datetime
 from pathlib import Path
 
@@ -50,6 +52,32 @@ SAMPLES, MINIMUM = 5, 3  # main runs in the runtime median; fewer than MINIMUM i
 
 env = os.environ.get
 OUT = Path(env("EP_OUT") or Path(os.environ["RUNNER_TEMP"]) / "engineering-practices" / "out")
+
+
+def unpack(folder):
+    """Fill OUT from the gate job's artifact: the one zip in `folder`.
+
+    That job ran the pull request's code, which could forge the zip, and an entry's path can point
+    outside any folder. So nothing is extracted: each file this report reads (action.yml uploads the same
+    ones) is looked up by its exact name and written under that name.
+    """
+    wanted = ["budget", "config.json", "merge_base", "setup.reason"]
+    wanted += [f"{check}.{kind}" for check, _ in GATE + MEASURES for kind in ("status", "findings")]
+    try:
+        OUT.mkdir(parents=True, exist_ok=True)
+        # The time budget covers one job. This one starts its own: the gate job's start is long past.
+        (OUT / "started").write_text(str(int(time.time())))
+        [path] = folder.iterdir()
+        with zipfile.ZipFile(path) as archive:
+            for name in set(wanted).intersection(archive.namelist()):
+                (OUT / name).write_bytes(archive.read(name))
+    except Exception as error:  # noqa: BLE001 - a result that did not arrive is reported as "not run"
+        print(f"::warning::The gate job's results could not be read: {error!r}")
+
+
+if env("EP_ARTIFACT"):
+    unpack(Path(env("EP_ARTIFACT")))
+
 # The checks share one time budget from their first start, both recorded by checks.sh; the report may
 # run RESERVE seconds past it to post, and the runtime measure stops POSTING seconds before that so
 # posting keeps its time. Without the record the budget is unknown and the report has no deadline.
