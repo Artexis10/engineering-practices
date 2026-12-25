@@ -430,6 +430,71 @@ class Gate(unittest.TestCase):
             ],
         )
 
+    def test_a_machines_reply_and_a_named_format_pass(self):
+        # `reply` is a mapping here: the function reads it by a string key, which text does not allow.
+        checks = (
+            "import json\n\n\n"
+            "def read_worker(line):\n"
+            "    reply = json.loads(line)\n"
+            '    if "error" in reply:\n'
+            '        raise RuntimeError(str(reply["error"]))\n'
+            "    return reply\n\n\n"
+            "def is_whole(line, rows):\n"
+            "    reply = json.loads(line)\n"
+            "    match reply:\n"
+            '        case {"outcome": "done"}:\n'
+            '            return not rows or ("shape" in reply and isinstance(reply.get("reads"), list))\n'
+            "    return False\n\n\n"
+            "def upload_page(replies):\n"
+            "    for reply in replies:\n"
+            '        yield next((step["url"] for step in reply["next"] if step["step"] == "page"), None)\n\n\n'
+            "def sends(replies):\n"
+            '    return [next(step for step in reply["next"] if step["step"] == "send") for reply in replies]\n\n\n'
+            "def refuse(output_format):\n"
+            '    return output_format is not None and output_format not in {"json", "markdown", "csv"}\n'
+        )
+        code, out = gate(SEMGREP, {"src/worker.py": checks})
+        self.assertEqual((code, result(out, "semgrep")), (0, ("passed", "")))
+
+    def test_words_beside_a_machines_reply_or_a_format_still_fail(self):
+        # Near twins of the case above: each line decides what a person meant.
+        checks = (
+            "from src.words import CONFIRM_WORDS\n\n\n"
+            "def agrees(reply):\n"
+            '    return "yes" in reply\n\n\n'
+            "def agrees_in_a_field(reply):\n"
+            '    return "yes" in reply["text"]\n\n\n'
+            "def agrees_after_unwrapping(reply):\n"
+            '    reply = reply["body"]\n'
+            '    return "yes" in reply\n\n\n'
+            "def agrees_in_a_turn(reply):\n"
+            '    return any(turn["said"] == "yes" for turn in reply["turns"])\n\n\n'
+            "def wants_a_table(output_format):\n"
+            '    return output_format.strip().lower() in ("table", "grid", "sheet")\n\n\n'
+            "def agrees_formatted(formatted):\n"
+            '    return formatted in ("yes", "yeah", "sure")\n\n\n'
+            "def helper(reply, other):\n"
+            '    return other["error"] if "sorry" in reply else None\n\n\n'
+            "def confirms(reply):\n"
+            '    return reply["action"].lower() in CONFIRM_WORDS\n'
+        )
+        code, out = gate(SEMGREP, {"src/person.py": checks})
+        status, findings = result(out, "semgrep")
+        self.assertEqual(code, 1, status)
+        self.assertEqual(
+            sorted((":".join(line.split(":")[:3]) for line in findings.splitlines()), key=lambda f: int(f.split(":")[1])),
+            [
+                "src/person.py:5: ep-lexical-intent",
+                "src/person.py:9: ep-lexical-intent",
+                "src/person.py:14: ep-lexical-intent",
+                "src/person.py:18: ep-lexical-intent",
+                "src/person.py:22: ep-word-membership",
+                "src/person.py:26: ep-word-membership",
+                "src/person.py:30: ep-lexical-intent",
+                "src/person.py:34: ep-lexical-intent",
+            ],
+        )
+
     def test_word_added_to_an_old_multiline_word_set_fails(self):
         # The finding spans the literal and starts on its first line, which the pull request leaves alone.
         old = 'FILLER = {\n    "um",\n    "uh",\n    "er",\n}\n'
