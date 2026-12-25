@@ -142,7 +142,7 @@ rules:
                 - pattern-not-regex: *words
           - focus-metavariable: $T
       # A word or phrase looked for in the text. A name that the same function reads by a string key is a
-      # mapping, and `in` tests its keys, unless the name was given a new value from its own field.
+      # mapping, and `in` tests its keys, unless the function gives the name a new value made from itself.
       - patterns:
           - pattern-either:
               - pattern: '"$W" in $T'
@@ -163,11 +163,10 @@ rules:
                           <... $T.get("$K", ...) ...>
                           ...
               - pattern-inside: |
-                  $T = <... $T["$K"] ...>
-                  ...
-              - pattern-inside: |
-                  $T = <... $T.get("$K", ...) ...>
-                  ...
+                  def $F(...):
+                      ...
+                      $T = <... $T ...>
+                      ...
           - metavariable-regex:
               metavariable: $W
               regex: ^[A-Za-z][A-Za-z' ]+$
@@ -399,10 +398,22 @@ rules:
           - metavariable-regex:
               metavariable: $WORDS
               regex: *words
-          # A value named for a format, tested unfolded, is one of the program's own machine formats.
-          - metavariable-regex:
-              metavariable: $X
-              regex: ^(?!([A-Za-z_]\w*\.)*(\w+_)?format$)
+          # A value named for a format and tested against nothing but file formats is the program's own.
+          - pattern-either:
+              - patterns:
+                  - pattern-either: # semgrep wants a positive pattern beside the regex
+                      - pattern: $X in $WORDS
+                      - pattern: $X not in $WORDS
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: ^(?!([A-Za-z_]\w*\.)*(\w+_)?format$)
+              - patterns:
+                  - pattern-either:
+                      - pattern: $X in $WORDS
+                      - pattern: $X not in $WORDS
+                  - metavariable-regex:
+                      metavariable: $WORDS
+                      regex: (?s).*["'](?!(csv|docx|html|json|jsonl|markdown|md|ndjson|parquet|pdf|text|tsv|txt|xlsx|xml|yaml|yml)["'])[A-Za-z][^"']*["']
       # A value folded (case, accents, spaces) and looked up among a constant's values folded the
       # same way: the fold says the two are compared as written words, and the constant's words
       # often live in another file. A constant is named in capitals (PEP 8); a set folded from

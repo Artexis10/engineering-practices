@@ -13,6 +13,7 @@ on one line, and keeps every failure, finding and "not run" in full.
 import fnmatch
 import json
 import os
+import re
 import statistics
 import subprocess
 import time
@@ -282,7 +283,10 @@ def render():
     job times are read once; each form reads the check results again from EP_OUT."""
     config = json.loads(read("config.json") or "null")
     config = config if isinstance(config, dict) else {}
+    # In a job of its own the report gets this value from a job that may have run the repository's code, so
+    # it goes to git only as a commit id, never as an option.
     base = read("merge_base")
+    base = base if re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", base or "") else None
     head = git("rev-parse", "--short", "HEAD").stdout.strip()
     against = f"against base `{base[:7]}`" if base else "with no base"
     unknown_budget = ["", "Time budget unknown: the checks recorded none, so the report ran without a deadline."]

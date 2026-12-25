@@ -186,7 +186,8 @@ shows each finding's id, which is the one its `nosemgrep` comment names:
   folded (for example lowercased) and looked up among a constant's values folded the same way. In
   TypeScript and JavaScript, the value tested against the words must be folded too (`trim`,
   `toLowerCase`): an unfolded value there is most often the program's own status or key.
-  In Python, an unfolded value named `format` or `..._format` is not reported.
+  In Python, an unfolded value named `format` or `..._format` is not
+  reported when every word is a file format (`json`, `markdown`, `csv` and the like).
 - `ep-lexical-intent` (Python): one or two words, a word constant or a word regex, used on a value named
   for a person's text (`text`, `question`, `reply` and the like).
   Two uses of such a name are not text and are not reported: a key looked for in a name that the same

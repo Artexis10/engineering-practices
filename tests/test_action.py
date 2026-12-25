@@ -476,7 +476,25 @@ class Gate(unittest.TestCase):
             "def helper(reply, other):\n"
             '    return other["error"] if "sorry" in reply else None\n\n\n'
             "def confirms(reply):\n"
-            '    return reply["action"].lower() in CONFIRM_WORDS\n'
+            '    return reply["action"].lower() in CONFIRM_WORDS\n\n\n'
+            "def agrees_when_wrapped(reply):\n"
+            "    if isinstance(reply, dict):\n"
+            '        reply = reply["body"]\n'
+            '    return "yes" in reply\n\n\n'
+            "def agrees_after_a_try(reply):\n"
+            "    try:\n"
+            '        reply = reply.get("body", "")\n'
+            "    except AttributeError:\n"
+            "        pass\n"
+            '    return "yes" in reply\n\n\n'
+            "def agrees_as_text(reply):\n"
+            '    kind = reply["kind"]\n'
+            "    reply = str(reply)\n"
+            '    return kind if "yes" in reply else None\n\n\n'
+            "def agrees_in_a_format(format):\n"
+            '    return format in ("yes", "yeah", "sure")\n\n\n'
+            "def judges_a_format(self):\n"
+            '    return self.reply.format not in ("nice", "good", "json")\n'
         )
         code, out = gate(SEMGREP, {"src/person.py": checks})
         status, findings = result(out, "semgrep")
@@ -492,6 +510,11 @@ class Gate(unittest.TestCase):
                 "src/person.py:26: ep-word-membership",
                 "src/person.py:30: ep-lexical-intent",
                 "src/person.py:34: ep-lexical-intent",
+                "src/person.py:40: ep-lexical-intent",
+                "src/person.py:48: ep-lexical-intent",
+                "src/person.py:54: ep-lexical-intent",
+                "src/person.py:58: ep-word-membership",
+                "src/person.py:62: ep-word-membership",
             ],
         )
 
@@ -704,6 +727,17 @@ class Report(unittest.TestCase):
         self.assertEqual(row(report, "product"), ["product", "2", "3", "1"])  # notes.txt matches no class
         self.assertEqual(row(report, "tests"), ["tests", "1", "3", "0"])
         self.assertIn("Product +3 lines against proof +3 lines (tests)", report)
+
+    def test_a_forged_base_commit_reaches_git_as_no_option(self):
+        # In a job of its own the report reads what an earlier job wrote, and that job may have run the pull request's code.
+        path, base_commit = repository({**SEMGREP, "src/app.py": "x = 1\n"}, {"src/app.py": "x = 2\n"})
+        _, out = run(path, base_commit, str(SCRIPTS / "checks.sh"), "gate")
+        written = out / "written-by-git"
+        (out / "merge_base").write_text(f"--output={written}\n")
+        report, _ = run(path, base_commit, "python3", str(SCRIPTS / "report.py"), EP_OUT=str(out))
+        self.assertEqual(report.returncode, 0, report.stderr)
+        self.assertFalse(written.exists())
+        self.assertIn("with no base", report.stdout)
 
     def test_lockfiles_count_as_generated_even_under_a_product_glob(self):
         config = "classes:\n  tests: ['tests/*']\n  product: ['web/*']\n"
